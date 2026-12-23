@@ -8,8 +8,9 @@ B    = build/host-$(shell uname -s)
 OBJS = $(UPSTREAM:upstream/liblzma/%.c=$(B)/%.o) $(B)/lzmacore.o
 
 .PHONY: test asan clean
-test: $(B)/test_core
+test: $(B)/test_core $(B)/host_client
 	$(B)/test_core
+	$(B)/host_client
 # In a directory of its own, so that it does not mix with the normal build.
 asan:
 	$(MAKE) test B=build/asan-$(shell uname -s) CFLAGS="-O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all"
@@ -20,6 +21,8 @@ $(B)/lzmacore.o: core/lzmacore.c $(HEADERS) Makefile
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) -c -o $@ $<
 $(B)/test_core: tests/test_core.c $(OBJS) $(HEADERS)
+	$(CC) $(CFLAGS) $(APIINC) -Icore -DLZMA_API_STATIC -o $@ $< $(OBJS)
+$(B)/host_client: tests/test_library.c $(OBJS) $(HEADERS)
 	$(CC) $(CFLAGS) $(APIINC) -Icore -DLZMA_API_STATIC -o $@ $< $(OBJS)
 clean:
 	rm -rf build
