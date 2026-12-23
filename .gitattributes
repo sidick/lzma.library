@@ -1,0 +1,3 @@
+# Exact bytes matter in the test files.
+tests/corpus/* -text
+tests/bench.dat -text
