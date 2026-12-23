@@ -27,7 +27,12 @@ GENERATED = $(GEN)/gates.c $(GEN)/gateproto.h $(GEN)/functable.inc \
 
 .PHONY: all test test-library test-xpk test-corpus clean FORCE
 all: $(B)/lzma.library $(B)/test_library $(B)/test_cxx $(B)/test_oldcpu \
-     $(B)/compressors/xpkL2XZ.library $(B)/test_xpk $(B)/test_corpus
+     $(B)/compressors/xpkL2XZ.library $(B)/test_xpk $(B)/test_corpus \
+     $(B)/bench $(GEN)/lzma.doc
+
+$(GEN)/lzma.doc: tools/make_autodoc.py $(SFD) autodocs/lzma.txt
+	@mkdir -p $(@D)
+	tools/make_autodoc.py $(SFD) autodocs/lzma.txt $@
 
 GATE = --gateprefix=gate_ --libarg=none
 $(GEN)/gates.c:            MODE = gatestubs $(GATE)
@@ -68,6 +73,10 @@ $(B)/test_library: tests/test_library.c $(GENERATED) $(AHEADERS)
 $(B)/test_cxx: tests/test_cxx.cpp $(GENERATED) $(AHEADERS)
 	@mkdir -p $(@D)
 	$(AMIGA)/bin/m68k-amigaos-g++ $(CFLAGS) $(CLIENT) -o $@ $<
+# Always for the 68000, so that it runs anywhere. See tools/bench.py.
+$(B)/bench: tests/bench.c $(GENERATED) $(AHEADERS)
+	@mkdir -p $(@D)
+	$(CC) -O2 -m68000 -msoft-float -Wall -Wextra $(CLIENT) -o $@ $<
 $(B)/test_oldcpu: tests/test_oldcpu.c
 	@mkdir -p $(@D)
 	$(CC) -O2 -m68000 -msoft-float -Wall -Wextra -o $@ $<
@@ -123,6 +132,45 @@ endif
 $(HOST)/host_client: FORCE
 	$(MAKE) -f Makefile $@ CC=cc CFLAGS=-O2
 FORCE:
+
+# The release archive, with the 68020 build. test-dist runs the tests on what is in it.
+DISTNAME = lzma_library
+DIST     = build/dist/$(DISTNAME)
+INC      = $(DIST)/Developer/include
+API      = upstream/liblzma/api
+.PHONY: dist test-dist
+dist:
+	$(MAKE) -f Makefile.amiga CPU=68020 all
+	rm -rf build/dist
+	mkdir -p $(INC)/lzma $(INC)/clib $(INC)/inline $(INC)/proto $(DIST)/Developer/sfd $(DIST)/Developer/autodocs $(DIST)/Docs $(DIST)/Bench $(DIST)/Libs/compressors
+	for lib in lzma.library compressors/xpkL2XZ.library; do \
+	  $(AMIGA)/bin/m68k-amigaos-strip -o $(DIST)/Libs/$$lib build/amiga-68020/$$lib || exit 1; done
+	cp build/amiga-68020/bench tests/bench.dat release/BENCH.txt $(DIST)/Bench/
+	cp $(API)/lzma.h library/include/lzma_amiga.h $(INC)/
+	cp $(API)/lzma/*.h $(INC)/lzma/
+	for h in clib/lzma_protos.h inline/lzma.h proto/lzma.h; do cp $(GEN)/$$h $(INC)/$$h || exit 1; done
+	! grep -rE 'Amiga, Inc|All Rights Reserved' $(INC)/clib $(INC)/inline $(INC)/proto
+	cp $(SFD) $(DIST)/Developer/sfd/
+	cp $(GEN)/lzma.doc $(DIST)/Developer/autodocs/
+	cp docs/benchmarks.md $(DIST)/Docs/
+	cp LICENSE release/README.txt release/$(DISTNAME).readme $(DIST)/
+	cp upstream/COPYING.0BSD $(DIST)/LICENSE-XZ
+	cp release/$(DISTNAME).readme build/dist/
+	cd build/dist && lha aq $(DISTNAME).lha $(DISTNAME) && lha l $(DISTNAME).lha
+# The clients are built with the archive's headers alone.
+UNPACKED = build/dist-test/$(DISTNAME)
+test-dist: dist
+	rm -rf build/dist-test && mkdir -p build/dist-test
+	cd build/dist-test && lha xq ../dist/$(DISTNAME).lha
+	$(CC) -O2 -m68000 -msoft-float -Wall -Wextra -Ilibrary -I$(UNPACKED)/Developer/include \
+	  -o build/dist-test/test_library tests/test_library.c
+	$(AMIGA)/bin/m68k-amigaos-g++ -O2 -m68000 -msoft-float -Wall -Wextra -I$(UNPACKED)/Developer/include \
+	  -o build/dist-test/test_cxx tests/test_cxx.cpp
+	cd $(UNPACKED)/Libs && cp $(addprefix $(CURDIR)/build/dist-test/,test_library test_cxx) \
+	  $(addprefix $(CURDIR)/build/amiga-68020/,test_xpk test_corpus test_oldcpu) $(CURDIR)/$(XPK)/xpkmaster.library ../Bench/bench ../Bench/bench.dat . && \
+	for t in test_library test_cxx test_xpk "test_corpus TESTS:" "bench QUICK"; do \
+	  $(VOLAMOS) --cpu 68020 --stack 4096 --libs-dir . -V WORK:. -V TESTS:$(CURDIR)/tests --cwd WORK: $$t || exit 1; done && \
+	$(VOLAMOS) --cpu 68000 --libs-dir . -V WORK:. --cwd WORK: test_oldcpu
 
 clean:
 	rm -rf build

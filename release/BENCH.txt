@@ -1,0 +1,58 @@
+Timing lzma.library on your Amiga
+
+  All published speeds are from emulators. Results from real machines are very
+  welcome, whatever the CPU, and above all from a PiStorm: no emulator can
+  tell how fast that is.
+
+What you need
+
+  A 68020 or better, Kickstart 2.0 and about 3.5 MB of free memory. If a
+  preset does not fit, the benchmark says so and goes on.
+
+Running it
+
+  1. Copy Libs/lzma.library from this archive to LIBS:
+  2. Boot as usual, so that SetPatch and your CPU's library are active. Close
+     other programs.
+  3. In a Shell, go to this directory (bench.dat must be in the current one):
+
+         CD <where you unpacked it>/lzma_library/Bench
+         bench >RAM:bench.txt
+         Type RAM:bench.txt
+
+     Without ">RAM:bench.txt" you can watch the results as they come.
+
+  It takes under a minute on a fast machine, two or three minutes on a 68040,
+  and about ten on an A1200 with a 68020. "bench QUICK" leaves out the two
+  slow presets and takes a third of that. Ctrl-C stops the benchmark at the
+  next pause between two calls.
+
+  It writes nothing to disk, apart from what you redirect. If it ever says
+  WRONG DATA, please report that: it is a bug, or faulty memory.
+
+What it does
+
+  It packs and unpacks two chunks of 128 KB, text and program code, at the
+  four presets the XPK packer uses, and checks the data. Each call is repeated
+  for half a second or more. The speeds are in KB of unpacked data per second.
+  "memory" is what packing and unpacking need.
+
+Sending the results
+
+  Open an issue at
+
+      https://github.com/sidick/lzma.library/issues
+
+  and choose "Benchmark result", or mail them to the address in
+  lzma_library.readme. Please give the whole output of bench, and:
+
+  - the Amiga model, the accelerator, and the clock speed
+  - for a PiStorm: which PiStorm, which Raspberry Pi and any overclocking, and
+    the version of Emu68 or Musashi
+  - the Kickstart and Workbench versions
+
+  With your agreement the result goes into the project's benchmark page, with
+  your name or without it, as you like.
+
+  To compare: a different lzma.library version can give different speeds, so
+  the first line of the output matters.

@@ -1,0 +1,43 @@
+Short:        LZMA/.xz library (5.8.5) and XPK packer
+Author:       simond@irrelevant.org (Simon Dick), Lasse Collin
+Uploader:     simond@irrelevant.org (Simon Dick)
+Type:         util/libs
+Version:      1.0
+Architecture: m68k-amigaos >= 2.0
+Requires:     68020 or better
+Distribution: Aminet
+
+LZMA makes smaller files than LZ4 or Zstandard, and is what .xz files use.
+This is liblzma 5.8.5, from XZ Utils, as lzma.library, a shared library, with
+xpkL2XZ.library, an XPK packer that uses it.
+
+- Programs use liblzma's standard C functions, all but those for threads:
+  single calls, streaming, filters and indexes. It reads and writes .xz and
+  .lzma files, and reads .lz files. The archive has headers and an autodoc.
+- XPK programs get a packer called L2XZ, with modes from 0 (fast) to 100
+  (small).
+- liblzma's code is exactly as published. No FPU is needed, and a 4 KB stack
+  is enough.
+
+It is slow: an A1200 with fast memory packs 1 to 5 KB a second and unpacks 22
+(from an emulator). It suits a 68060 or a PiStorm (which has not been tried),
+or files that are unpacked seldom. Packing needs 1.8 to 2.6 MB of memory for
+the XPK modes, and unpacking 0.2 MB.
+
+It needs a 68020 or better; the 68060 is fine. README.txt says how to install
+it. The Bench directory has a benchmark: results from real machines are very
+welcome.
+
+Not tested on a real Amiga yet: all testing and every speed given is from
+emulators (volamos and Copperline), the Kickstart 3.2 ROM included. Kickstart
+2.0 is the intended minimum but has not been tried. Reports are welcome.
+
+The packer uses the format of Chris Young's L2XZ packer for AmigaOS 4. The two
+should be able to unpack each other's files, but this is untested. If you can
+try it, confirmation would be very welcome.
+
+xpkL2XZ.library needs lzma.library and xpkmaster.library (the XPK user
+package on Aminet).
+
+The licence is BSD 2-Clause for this library, and 0BSD for liblzma.
+Source: https://github.com/sidick/lzma.library

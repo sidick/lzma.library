@@ -1,0 +1,1861 @@
+Text for lzma.doc. tools/make_autodoc.py adds the prototypes and registers.
+
+== --background--
+lzma.library is liblzma, from XZ Utils by Lasse Collin and others, as a
+shared library. LZMA makes smaller files than LZ4 or Zstandard, but it is
+slow to unpack. The library reads and writes .xz files and the older .lzma
+files, and reads .lz files (lzip). There are three ways to use it:
+
+One call    lzma_easy_buffer_encode() or lzma_stream_buffer_encode()
+            packs a buffer to an .xz file in memory, and
+            lzma_stream_buffer_decode() unpacks one.
+
+Streams     Data goes in and out in pieces of any size. A function such as
+            lzma_easy_encoder() or lzma_auto_decoder() sets up an
+            lzma_stream, lzma_code() does the work, and lzma_end() frees
+            the memory.
+
+Parts       Programs with a file format of their own can use raw LZMA
+            data, or put .xz files together from blocks and an index.
+
+These are the functions of liblzma without threads, and without its two
+questions about the hardware. So these functions of lzma.h are not in the
+library: those with names that end in _mt, lzma_mt_block_size,
+lzma_stream_encoder_mt_memusage, lzma_physmem and lzma_cputhreads.
+
+VERSIONS
+    Open the library with the version from which the functions you need
+    exist: "(V1)" after a function's name means version 1. The library's
+    version is its own and says nothing about liblzma's. For that, see
+    lzma_version_string().
+
+INCLUDES
+    <proto/lzma.h> declares the functions and LzmaBase. The types and
+    constants are in liblzma's own header, lzma.h, and the files it
+    includes; it needs a compiler with stdint.h and long long. What this
+    library adds is in lzma_amiga.h. size_t and enumerations are 32 bits
+    wide. lzma_bool is a byte: from assembler, test only the low byte of
+    D0.
+
+64-BIT NUMBERS
+    Many functions and structures use 64-bit numbers, which few Amiga
+    libraries do. See --64-bit-numbers--.
+
+TASKS
+    Any number of tasks can use the library at once. An lzma_stream or an
+    lzma_index must only be used by one task at a time. The functions make
+    no DOS calls, so tasks that are not processes can use them. They must
+    not be called from interrupts.
+
+STACK
+    A stack of 4096 bytes is enough. Large tables are allocated.
+
+EXAMPLE
+    struct Library *LzmaBase = OpenLibrary("lzma.library", 1);
+
+    if (LzmaBase) {
+        size_t max = lzma_stream_buffer_bound(size), length = 0;
+        UBYTE *packed = AllocMem(max, MEMF_PUBLIC);
+
+        if (packed) {
+            if (lzma_easy_buffer_encode(0, LZMA_CHECK_CRC32, NULL,
+                data, size, packed, &length, max) == LZMA_OK) {
+                /* The first length bytes are an .xz file. Later: */
+                uint64_t limit = UINT64_MAX;
+                size_t in = 0, out = 0;
+
+                if (lzma_stream_buffer_decode(&limit, 0, NULL,
+                    packed, &in, length, data, &out, size) != LZMA_OK)
+                    Printf("The data is damaged.\n");
+            }
+            FreeMem(packed, max);
+        }
+        CloseLibrary(LzmaBase);
+    }
+
+== --results--
+Most functions return an lzma_ret. These matter most:
+
+    LZMA_OK                0   All is well. From lzma_code(): go on.
+    LZMA_STREAM_END        1   The end, or a flush is complete.
+    LZMA_NO_CHECK          2   Only if asked for: see --decoder-flags--.
+    LZMA_UNSUPPORTED_CHECK 3   This kind of check is not known.
+    LZMA_GET_CHECK         4   Only if asked for: see --decoder-flags--.
+    LZMA_MEM_ERROR         5   Not enough free memory.
+    LZMA_MEMLIMIT_ERROR    6   More memory is needed than you allowed.
+    LZMA_FORMAT_ERROR      7   This is not such a file.
+    LZMA_OPTIONS_ERROR     8   The options, or features of the file, are
+                               not supported.
+    LZMA_DATA_ERROR        9   The data is damaged.
+    LZMA_BUF_ERROR        10   The output does not fit, or the input ends
+                               too early.
+    LZMA_PROG_ERROR       11   The function was called in a wrong way.
+    LZMA_SEEK_NEEDED      12   Only from lzma_file_info_decoder().
+
+The functions that return an lzma_bool answer a question, with one
+exception: lzma_lzma_preset() returns true if it FAILED. The two for
+moving through an index, lzma_index_iter_next() and
+lzma_index_iter_locate(), return true if there is nothing more.
+
+== --streams--
+An lzma_stream works like the stream of zlib. Start with LZMA_STREAM_INIT,
+or clear the whole structure, and set it up with one of the functions for
+encoders or decoders. Then give lzma_code() input and room for output until
+it returns something other than LZMA_OK. The program looks after these:
+
+    next_in, avail_in      the next input, and how many bytes there are
+    next_out, avail_out    where output goes, and how much room there is
+    total_in, total_out    64-bit counts of what was done so far
+    allocator              NULL, or see --memory--
+
+Unpack a file, .xz, .lzma or .lz:
+
+    lzma_stream s = LZMA_STREAM_INIT;
+    lzma_action action = LZMA_RUN;
+    lzma_ret r = lzma_auto_decoder(&s, 20000000, LZMA_CONCATENATED);
+
+    while (r == LZMA_OK) {
+        if (s.avail_in == 0 && action == LZMA_RUN) {
+            LONG n = Read(in, inbuf, sizeof inbuf);
+            if (n < 0) break;                       /* cannot read */
+            if (n == 0) action = LZMA_FINISH;       /* the end */
+            s.next_in = inbuf;
+            s.avail_in = n;
+        }
+        s.next_out = outbuf;
+        s.avail_out = sizeof outbuf;
+        r = lzma_code(&s, action);
+        if (r == LZMA_OK || r == LZMA_STREAM_END) {
+            LONG n = sizeof outbuf - s.avail_out;
+            if (Write(out, outbuf, n) != n) break;  /* disk full */
+        }
+    }
+    lzma_end(&s);
+    /* All went well only if r is LZMA_STREAM_END and nothing broke
+       off the loop. */
+
+Packing is the same loop with an encoder, such as lzma_easy_encoder().
+
+A stream can be set up again without lzma_end() between, and then keeps
+memory it can use again. Always finish with lzma_end().
+
+== --memory--
+Packing needs memory that depends mostly on the dictionary: how far back
+the packer can find repeated data. The presets have large ones, meant for
+other computers:
+
+    Preset  Dictionary  To pack   To unpack
+    0       256 KB        3 MB    0.3 MB
+    1         1 MB        9 MB      1 MB
+    2         2 MB       16 MB      2 MB
+    3         4 MB       31 MB      4 MB
+    4         4 MB       47 MB      4 MB
+    5, 6      8 MB       93 MB      8 MB
+    7        16 MB      185 MB     16 MB
+    8        32 MB      369 MB     32 MB
+    9        64 MB      673 MB     64 MB
+
+A dictionary larger than the data is of no use. For anything but large
+files, set it yourself, with lzma_stream_buffer_encode() or
+lzma_stream_encoder():
+
+    lzma_options_lzma o;
+    lzma_filter f[2] = { { LZMA_FILTER_LZMA2, &o },
+                         { LZMA_VLI_UNKNOWN, NULL } };
+
+    lzma_lzma_preset(&o, 6);
+    if (o.dict_size > size) o.dict_size = size;
+    if (o.dict_size < LZMA_DICT_SIZE_MIN)
+        o.dict_size = LZMA_DICT_SIZE_MIN;
+
+With 128 KB, preset 0 packs in 1.8 MB and preset 6 in 2.6 MB, and any of
+them unpacks in 0.2 MB. lzma_raw_encoder_memusage() tells how much a set
+of options needs.
+
+Unpacking needs the dictionary the file was packed with, in one piece:
+8 MB for most .xz files. The decoders take a limit in bytes, and refuse a
+file that needs more. A file can ask for up to 4 GB, so set a limit you
+can afford.
+
+WHO FREES WHAT
+    With a NULL allocator the library uses AllocMem(), with MEMF_PUBLIC.
+    lzma_end(), lzma_index_end() and lzma_index_hash_end() free what
+    belongs to those things. Some functions hand you a block of memory:
+    options from lzma_properties_decode() and lzma_filter_flags_decode(),
+    and strings from lzma_str_from_filters() and lzma_str_list_filters().
+    Where liblzma's documentation says to call free(), call lzma_freeA().
+    A program's own free(), and FreeMem(), do not work.
+
+    lzma_filters_free() frees the options of filters in the same way. Use
+    it only for options that the library allocated, never for your own.
+
+YOUR OWN ALLOCATOR
+    An lzma_allocator has two functions of yours, called with their
+    arguments on the stack, as C compilers do. They can be called from the
+    task that called the library only. A program compiled for a small data
+    model must load A4 in them (__saveds or geta4()).
+
+== --filters--
+Data goes through a chain of up to four filters. The last one is LZMA2 (or
+LZMA1, for raw data and .lzma files), and packs it. Those before it only
+rearrange data, so that it packs better. The chain is an array of
+lzma_filter, each with an id and a pointer to options. An entry with the
+id LZMA_VLI_UNKNOWN ends the array.
+
+    LZMA_FILTER_LZMA2      lzma_options_lzma, set by lzma_lzma_preset().
+    LZMA_FILTER_LZMA1      The same options. Not in .xz files.
+    LZMA_FILTER_LZMA1EXT   LZMA1 without an end marker.
+    LZMA_FILTER_DELTA      lzma_options_delta. For samples, pictures and
+                           tables: dist is the distance in bytes between
+                           values that are alike, 1 to 256.
+    LZMA_FILTER_X86, LZMA_FILTER_POWERPC, LZMA_FILTER_ARM,
+    LZMA_FILTER_ARMTHUMB, LZMA_FILTER_ARM64, LZMA_FILTER_IA64,
+    LZMA_FILTER_SPARC, LZMA_FILTER_RISCV
+                           For programs for that processor. Options can be
+                           NULL. There is none for the 68000 family.
+
+lzma_str_to_filters() makes a chain from text, such as
+"delta:dist=2 lzma2:preset=3,dict=128KiB".
+
+== --decoder-flags--
+The decoders for whole files take these, added together with "|":
+
+    LZMA_CONCATENATED      Unpack all files that follow each other, as the
+                           xz program does, with their data joined. Then
+                           only LZMA_FINISH as the action tells lzma_code()
+                           where the end is.
+    LZMA_IGNORE_CHECK      Do not compare the check of the data. For
+                           saving what is left of a damaged file.
+    LZMA_TELL_NO_CHECK     lzma_code() returns LZMA_NO_CHECK if the file
+                           has no check.
+    LZMA_TELL_UNSUPPORTED_CHECK
+                           The same with LZMA_UNSUPPORTED_CHECK.
+    LZMA_TELL_ANY_CHECK    The same with LZMA_GET_CHECK, for any check.
+    LZMA_FAIL_FAST         Only of use with threads.
+
+After the three "tell" results, lzma_get_check() can be called, and
+lzma_code() goes on as usual.
+
+== --64-bit-numbers--
+liblzma counts in 64 bits, as files can be larger than 4 GB. The types are
+uint64_t and lzma_vli. Buffer sizes (size_t) are 32 bits wide.
+
+A 64-bit number is two longwords, the high half first. In registers it
+takes a pair, with the high half in the lower register: SYNOPSIS shows it
+as D0-D1, for example. A 64-bit result is always in D0-D1. In memory the
+high half is at the lower address.
+
+FROM C
+    With <proto/lzma.h> and gcc there is nothing special to do: a 32-bit
+    number is made longer by itself. Keep a result in a uint64_t until you
+    have checked it. In a ULONG, UINT64_MAX looks like a size just below
+    4 GB. Printf() and RawDoFmt() take 32-bit numbers: cast to ULONG first,
+    or the arguments after it are wrong as well.
+
+FROM ASSEMBLER
+    Set up a decoder with a limit of 20 MB:
+
+        lea     stream,a0
+        moveq   #0,d0                   ; high half: below 4 GB
+        move.l  #20000000,d1            ; low half
+        moveq   #8,d2                   ; LZMA_CONCATENATED
+        jsr     -138(a6)                ; lzma_auto_decoder
+
+    For "no limit", UINT64_MAX, both halves are -1.
+
+OTHER COMPILERS AND TOOLS
+    Tools that make pragmas or stubs from the SFD file may not know the
+    register pair, "d0-d1". Some macros for gcc handle a 64-bit argument
+    but not a 64-bit result, which can then be wrong without any warning.
+    The headers with this library handle both.
+
+== lzma_version_number number
+get liblzma's version as a number
+FUNCTION
+Returns the version of liblzma the library is built from. This is not the
+version of the library.
+RESULT
+number - 50080052 for 5.8.5: major * 10000000 + minor * 10000 + patch * 10, and 2
+    for a stable release.
+SEE ALSO
+lzma_version_string()
+
+== lzma_version_string string
+get liblzma's version as text
+FUNCTION
+Returns the version of liblzma the library is built from. This is not the
+version of the library.
+RESULT
+string - for example "5.8.5". Read only, and valid while the library is open.
+SEE ALSO
+lzma_version_number()
+
+== lzma_code ret
+encode or decode data
+FUNCTION
+Does as much as the input and the room for output allow, and moves the pointers
+and counts in the stream on. See --streams-- for an example.
+INPUTS
+strm - a stream that an encoder or decoder function has set up.
+action - what to do:
+    LZMA_RUN - go on. More input will follow.
+    LZMA_FINISH - avail_in is all the input that is left. Once this is used, use
+    it until the end, and add no more input.
+    LZMA_SYNC_FLUSH - encoders: put out everything so far, so that it can be
+    unpacked. Not with every filter.
+    LZMA_FULL_FLUSH - .xz encoders: also start a new block.
+    LZMA_FULL_BARRIER - the same as LZMA_FULL_FLUSH here.
+RESULT
+ret - LZMA_OK: call it again, with more input or room. LZMA_STREAM_END: all is
+    done, or for a flush: the flush is, and LZMA_RUN can follow. Others are
+    errors: see --results--.
+NOTES
+With a flush or LZMA_FINISH, call it with the same action until it returns
+LZMA_STREAM_END, and don't change the input meanwhile.
+
+LZMA_BUF_ERROR comes when two calls in a row could do nothing. It is not fatal:
+give more input or room and go on. At the end of the input it means that the
+file is cut short.
+
+An .lzma file with an end marker needs a call with at least one byte of room
+after its last byte of data.
+SEE ALSO
+lzma_end(), --streams--, --results--
+
+== lzma_end -
+free a stream's memory
+FUNCTION
+Frees all that the library allocated for the stream. It can be called at any
+time, even in the middle of a file. Other fields of the stream are not changed.
+INPUTS
+strm - a stream that was set up, or initialized with LZMA_STREAM_INIT.
+SEE ALSO
+lzma_code()
+
+== lzma_get_progress -
+get how far a stream is
+FUNCTION
+Gives the numbers of bytes read and written so far. Without threads they are the
+stream's total_in and total_out.
+INPUTS
+strm - the stream.
+progress_in - a 64-bit number to store the bytes read in.
+progress_out - a 64-bit number to store the bytes written in.
+SEE ALSO
+lzma_code()
+
+== lzma_memusage bytes
+get the memory a decoder needs
+FUNCTION
+After LZMA_MEMLIMIT_ERROR, tells how much must be allowed to unpack the file. At
+other times: how much is in use for the filters.
+INPUTS
+strm - a stream set up by a decoder that takes a memory limit.
+RESULT
+bytes - a 64-bit number, or 0 for a stream without a limit.
+SEE ALSO
+lzma_memlimit_set(), --memory--, --64-bit-numbers--
+
+== lzma_memlimit_get bytes
+get a decoder's memory limit
+FUNCTION
+Returns the limit.
+INPUTS
+strm - a stream set up by a decoder that takes a memory limit.
+RESULT
+bytes - a 64-bit number, or 0 for a stream without a limit.
+SEE ALSO
+lzma_memlimit_set()
+
+== lzma_memlimit_set ret
+change a decoder's memory limit
+FUNCTION
+Sets a new limit. After LZMA_MEMLIMIT_ERROR, lzma_code() can then go on.
+INPUTS
+strm - a stream set up by a decoder that takes a memory limit.
+memlimit - the limit in bytes, a 64-bit number. UINT64_MAX for none.
+RESULT
+ret - LZMA_OK; LZMA_MEMLIMIT_ERROR if it is less than what is in use, and the
+    limit is not changed; LZMA_PROG_ERROR for a stream without a limit.
+SEE ALSO
+lzma_memusage(), --memory--
+
+== lzma_easy_encoder_memusage bytes
+get the memory a preset needs for packing
+FUNCTION
+Tells roughly how much memory lzma_easy_encoder() will take.
+INPUTS
+preset - 0 to 9, and flags: see lzma_easy_encoder().
+RESULT
+bytes - a 64-bit number, or UINT64_MAX for an unknown preset.
+SEE ALSO
+lzma_easy_decoder_memusage(), --memory--
+
+== lzma_easy_decoder_memusage bytes
+get the memory for unpacking what a preset packed
+FUNCTION
+Tells roughly how much memory unpacking such a file takes.
+INPUTS
+preset - 0 to 9, and flags: see lzma_easy_encoder().
+RESULT
+bytes - a 64-bit number, or UINT64_MAX for an unknown preset.
+SEE ALSO
+lzma_easy_encoder_memusage(), --memory--
+
+== lzma_easy_encoder ret
+set up a stream to pack an .xz file with a preset
+FUNCTION
+Sets up a stream for lzma_code(), which takes any of its actions.
+INPUTS
+strm - the stream.
+preset - 0 (fast) to 9 (small), as for the xz program. "| LZMA_PRESET_EXTREME"
+    makes it slower and a little better.
+check - the check of the unpacked data to store: LZMA_CHECK_CRC32,
+    LZMA_CHECK_CRC64, LZMA_CHECK_SHA256 or LZMA_CHECK_NONE. CRC-32 is the fastest
+    on a 68k.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_OPTIONS_ERROR for an unknown preset, or
+    LZMA_UNSUPPORTED_CHECK.
+NOTES
+Even preset 0 takes 3 MB, and preset 6 takes 93 MB. With lzma_stream_encoder()
+you can set a smaller dictionary: see --memory--.
+
+If this fails, lzma_end() is not needed.
+SEE ALSO
+lzma_stream_encoder(), lzma_easy_buffer_encode(), lzma_code()
+
+== lzma_easy_buffer_encode ret
+pack a buffer to an .xz file with a preset
+FUNCTION
+Packs the data in one call, and allocates and frees the memory for it.
+INPUTS
+preset - 0 to 9, and flags: see lzma_easy_encoder().
+check - the check to store: see lzma_easy_encoder().
+allocator - NULL, or your own: see --memory--.
+in - the data.
+in_size - its length.
+out - buffer for the file.
+out_pos - where in out to start. Moved on past the file if this succeeds, so set
+    it to 0 first.
+out_size - size of the whole buffer. With lzma_stream_buffer_bound(in_size) bytes
+    the file always fits.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if it does not fit, LZMA_MEM_ERROR,
+    LZMA_OPTIONS_ERROR or LZMA_UNSUPPORTED_CHECK.
+NOTES
+It takes as much memory as a stream would. lzma_stream_buffer_encode() can do
+with less.
+SEE ALSO
+lzma_stream_buffer_encode(), lzma_stream_buffer_decode()
+
+== lzma_stream_encoder ret
+set up a stream to pack an .xz file with your own filters
+FUNCTION
+Sets up a stream for lzma_code(), which takes LZMA_RUN, LZMA_FULL_FLUSH,
+LZMA_FULL_BARRIER, LZMA_FINISH and, if all of the filters can do it,
+LZMA_SYNC_FLUSH.
+INPUTS
+strm - the stream.
+filters - the filters and their options: see --filters--.
+check - the check to store: see lzma_easy_encoder().
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_OPTIONS_ERROR or LZMA_UNSUPPORTED_CHECK.
+SEE ALSO
+lzma_easy_encoder(), lzma_filters_update(), --memory--
+
+== lzma_alone_encoder ret
+set up a stream to pack an .lzma file
+FUNCTION
+Makes the old format, for programs that cannot read .xz. It has no check of the
+data. lzma_code() takes LZMA_RUN and LZMA_FINISH.
+INPUTS
+strm - the stream.
+options - LZMA options: see lzma_lzma_preset().
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_alone_decoder(), lzma_stream_encoder()
+
+== lzma_stream_buffer_bound size
+get the largest size an .xz file can have
+FUNCTION
+Tells how large a buffer lzma_easy_buffer_encode() and
+lzma_stream_buffer_encode() need to be sure to succeed.
+INPUTS
+uncompressed_size - length of the data.
+RESULT
+size - in bytes, or 0 if the data is too long.
+NOTES
+It is not enough for a stream or raw data in every case.
+SEE ALSO
+lzma_stream_buffer_encode()
+
+== lzma_stream_buffer_encode ret
+pack a buffer to an .xz file with your own filters
+FUNCTION
+Packs the data in one call, and allocates and frees the memory for it.
+INPUTS
+filters - the filters and their options: see --filters--.
+check - the check to store: see lzma_easy_encoder().
+allocator - NULL, or your own: see --memory--.
+in - the data.
+in_size - its length.
+out - buffer for the file.
+out_pos - where in out to start. Moved on past the file if this succeeds, so set
+    it to 0 first.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if it does not fit, LZMA_MEM_ERROR,
+    LZMA_OPTIONS_ERROR or LZMA_UNSUPPORTED_CHECK.
+SEE ALSO
+lzma_stream_buffer_bound(), lzma_stream_buffer_decode(), --memory--
+
+== lzma_microlzma_encoder ret
+set up a stream to pack MicroLZMA data
+FUNCTION
+MicroLZMA is raw LZMA with one byte that gives the settings, for file systems
+with blocks of a fixed size. It packs as much of the input as fits the output.
+lzma_code() must be called once, with LZMA_FINISH and all input and room, and
+returns LZMA_STREAM_END. total_in then tells how much was packed. To pack more,
+call this function again.
+INPUTS
+strm - the stream.
+options - LZMA options: see lzma_lzma_preset().
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
+NOTES
+The sizes, packed and unpacked, and the dictionary size are not in the data. Your
+program must store them. avail_out must be at least 6.
+SEE ALSO
+lzma_microlzma_decoder()
+
+== lzma_stream_decoder ret
+set up a stream to unpack .xz files
+FUNCTION
+Sets up a stream for lzma_code(), which takes LZMA_RUN and LZMA_FINISH.
+INPUTS
+strm - the stream.
+memlimit - the most memory it may use, in bytes, a 64-bit number. UINT64_MAX for
+    no limit.
+flags - see --decoder-flags--, or 0.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR for unknown flags.
+SEE ALSO
+lzma_auto_decoder(), lzma_stream_buffer_decode(), --streams--, --memory--
+
+== lzma_auto_decoder ret
+set up a stream to unpack .xz, .lzma or .lz files
+FUNCTION
+Finds out from the first bytes which of the three formats it is. Otherwise the
+same as lzma_stream_decoder().
+INPUTS
+strm - the stream.
+memlimit - the most memory it may use, in bytes, a 64-bit number.
+flags - see --decoder-flags--, or 0.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR for unknown flags.
+NOTES
+An .lzma file has no mark of its own, so other data can be taken for one.
+
+With LZMA_CONCATENATED, anything after an .lzma file is an error.
+SEE ALSO
+lzma_stream_decoder(), lzma_alone_decoder(), lzma_lzip_decoder(), --streams--
+
+== lzma_alone_decoder ret
+set up a stream to unpack an .lzma file
+FUNCTION
+Sets up a stream for lzma_code(), which takes LZMA_RUN and LZMA_FINISH.
+INPUTS
+strm - the stream.
+memlimit - the most memory it may use, in bytes, a 64-bit number.
+RESULT
+ret - LZMA_OK or LZMA_MEM_ERROR.
+NOTES
+The format has no check, so damage is not always noticed.
+SEE ALSO
+lzma_auto_decoder(), lzma_alone_encoder()
+
+== lzma_lzip_decoder ret
+set up a stream to unpack .lz files
+FUNCTION
+Unpacks files from the lzip program, formats 0 and 1. There is no function to
+make them.
+INPUTS
+strm - the stream.
+memlimit - the most memory it may use, in bytes, a 64-bit number.
+flags - see --decoder-flags--. Use LZMA_CONCATENATED for ordinary .lz files, as
+    large ones have several parts.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR for unknown flags.
+NOTES
+With LZMA_CONCATENATED, other data after the last part is not an error. The
+stream's next_in then points to it, but up to 3 bytes that look like the start of
+another part may have been taken.
+SEE ALSO
+lzma_auto_decoder()
+
+== lzma_stream_buffer_decode ret
+unpack an .xz file in memory
+FUNCTION
+Unpacks in one call, and allocates and frees the memory for it.
+INPUTS
+memlimit - pointer to the most memory it may use, a 64-bit number. If that is not
+    enough, what is needed is stored there.
+flags - see --decoder-flags--, or 0. LZMA_TELL_ANY_CHECK is not allowed.
+allocator - NULL, or your own: see --memory--.
+in - the buffer with the file.
+in_pos - where in the buffer it starts. Moved on past the file if this succeeds.
+in_size - length of the whole buffer.
+out - buffer for the data.
+out_pos - where in out to start. Moved on past the data if this succeeds, so set
+    it to 0 first.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, or an error: see --results--. LZMA_MEMLIMIT_ERROR if more memory is
+    needed than allowed, LZMA_BUF_ERROR if out is too small, LZMA_DATA_ERROR if
+    the file is damaged or cut short.
+NOTES
+Damaged data never makes it write outside out.
+
+This does not unpack .lzma and .lz files: use lzma_auto_decoder().
+SEE ALSO
+lzma_stream_buffer_encode(), lzma_stream_decoder(), --memory--
+
+== lzma_microlzma_decoder ret
+set up a stream to unpack MicroLZMA data
+FUNCTION
+Sets up a stream for lzma_code(), which is used as usual.
+INPUTS
+strm - the stream.
+comp_size - exact length of the packed data, a 64-bit number.
+uncomp_size - length of the unpacked data, a 64-bit number.
+uncomp_size_is_exact - true if uncomp_size is exact. False if there may be more.
+dict_size - the dictionary size it was packed with, or more.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_microlzma_encoder()
+
+== lzma_mf_is_supported supported
+ask whether there is a match finder
+FUNCTION
+Tells whether a value for the mf field of lzma_options_lzma can be used.
+INPUTS
+match_finder - LZMA_MF_HC3, LZMA_MF_HC4, LZMA_MF_BT2, LZMA_MF_BT3 or LZMA_MF_BT4,
+    which this library all has, or another number.
+RESULT
+supported - true or false.
+SEE ALSO
+lzma_lzma_preset()
+
+== lzma_mode_is_supported supported
+ask whether there is a packing mode
+FUNCTION
+Tells whether a value for the mode field of lzma_options_lzma can be used.
+INPUTS
+mode - LZMA_MODE_FAST or LZMA_MODE_NORMAL, which this library both has, or
+    another number.
+RESULT
+supported - true or false.
+SEE ALSO
+lzma_lzma_preset()
+
+== lzma_lzma_preset failed
+fill in LZMA options from a preset
+FUNCTION
+Sets all fields of the structure. You can change some of them after that,
+dict_size above all: see --memory--.
+INPUTS
+options - the lzma_options_lzma to fill in.
+preset - 0 to 9, and flags: see lzma_easy_encoder().
+RESULT
+failed - TRUE for an unknown preset, FALSE if all is well.
+NOTES
+With a small dictionary, presets 1 to 3 are about as fast as 0 and pack better.
+Presets above 6 only have a larger dictionary, and are of no use then.
+SEE ALSO
+lzma_stream_encoder(), lzma_stream_buffer_encode()
+
+== lzma_filter_encoder_is_supported supported
+ask whether a filter can pack
+FUNCTION
+Tells whether the library can encode with a filter.
+INPUTS
+id - the filter's id, a 64-bit number: see --filters--.
+RESULT
+supported - true or false.
+SEE ALSO
+lzma_filter_decoder_is_supported()
+
+== lzma_filter_decoder_is_supported supported
+ask whether a filter can unpack
+FUNCTION
+Tells whether the library can decode with a filter.
+INPUTS
+id - the filter's id, a 64-bit number: see --filters--.
+RESULT
+supported - true or false.
+SEE ALSO
+lzma_filter_encoder_is_supported()
+
+== lzma_filters_copy ret
+copy filters and their options
+FUNCTION
+Copies the array, and allocates a copy of each filter's options.
+INPUTS
+src - the filters.
+dest - array for the copy, of LZMA_FILTERS_MAX + 1 entries. What was in it is not
+    freed.
+allocator - NULL, or your own: see --memory--.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_OPTIONS_ERROR for an unknown filter with
+    options, or LZMA_PROG_ERROR. If it fails, dest is not changed.
+SEE ALSO
+lzma_filters_free()
+
+== lzma_filters_free -
+free the options of filters
+FUNCTION
+Frees the options of each filter, and marks the array as empty. The array itself
+is not freed.
+INPUTS
+filters - the filters, or NULL.
+allocator - the one the options were allocated with, or NULL.
+NOTES
+Only for options that the library allocated, not for pointers to your own: see
+--memory--.
+SEE ALSO
+lzma_filters_copy(), lzma_str_to_filters(), lzma_block_header_decode()
+
+== lzma_raw_encoder_memusage bytes
+get the memory filters need for packing
+FUNCTION
+Tells roughly how much memory packing with these filters takes. It holds for .xz
+files too.
+INPUTS
+filters - the filters and their options.
+RESULT
+bytes - a 64-bit number, or UINT64_MAX if the options are not valid.
+SEE ALSO
+lzma_raw_decoder_memusage(), --memory--
+
+== lzma_raw_decoder_memusage bytes
+get the memory filters need for unpacking
+FUNCTION
+Tells roughly how much memory unpacking with these filters takes. It holds for .xz
+files too.
+INPUTS
+filters - the filters and their options.
+RESULT
+bytes - a 64-bit number, or UINT64_MAX if the options are not valid.
+SEE ALSO
+lzma_raw_encoder_memusage(), --memory--
+
+== lzma_raw_encoder ret
+set up a stream to pack raw data
+FUNCTION
+For file formats of your own: there is no header, no check and no size in the
+output. lzma_code() takes LZMA_RUN, LZMA_FINISH and, if all of the filters can do
+it, LZMA_SYNC_FLUSH.
+INPUTS
+strm - the stream.
+filters - the filters and their options: see --filters--.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_raw_decoder(), lzma_raw_buffer_encode()
+
+== lzma_raw_decoder ret
+set up a stream to unpack raw data
+FUNCTION
+Sets up a stream for lzma_code(), which takes LZMA_RUN and LZMA_FINISH.
+INPUTS
+strm - the stream.
+filters - the filters it was packed with. For LZMA2 only dict_size is used, and it
+    must not be smaller than when packing. LZMA1 also needs lc, lp and pb.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_raw_encoder(), lzma_raw_buffer_decode()
+
+== lzma_filters_update ret
+change the filters of an encoder
+FUNCTION
+After LZMA_FULL_FLUSH or LZMA_FULL_BARRIER, sets other filters for the blocks that
+follow in an .xz file. After LZMA_SYNC_FLUSH, only lc, lp and pb of LZMA2 can be
+changed.
+INPUTS
+strm - the stream, after lzma_code() has returned LZMA_STREAM_END for the flush.
+filters - the new filters.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_stream_encoder(), lzma_raw_encoder()
+
+== lzma_raw_buffer_encode ret
+pack a buffer to raw data
+FUNCTION
+Packs the data in one call, without a header, check or size.
+INPUTS
+filters - the filters and their options: see --filters--.
+allocator - NULL, or your own: see --memory--.
+in - the data.
+in_size - its length.
+out - buffer for the packed data.
+out_pos - where in out to start. Moved on if this succeeds.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if it does not fit, LZMA_MEM_ERROR or
+    LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_raw_buffer_decode(), lzma_raw_encoder()
+
+== lzma_raw_buffer_decode ret
+unpack raw data in memory
+FUNCTION
+Unpacks the data in one call.
+INPUTS
+filters - the filters it was packed with: see lzma_raw_decoder().
+allocator - NULL, or your own: see --memory--.
+in - the buffer with the packed data.
+in_pos - where in the buffer it starts. Moved on if this succeeds.
+in_size - length of the whole buffer.
+out - buffer for the data.
+out_pos - where in out to start. Moved on if this succeeds.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if out is too small, LZMA_DATA_ERROR,
+    LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_raw_buffer_encode(), lzma_raw_decoder()
+
+== lzma_properties_size ret
+get the size of a filter's stored options
+FUNCTION
+For file formats of your own: tells how many bytes lzma_properties_encode()
+writes.
+INPUTS
+size - a longword to store the size in. It can be 0.
+filter - one filter, with its options.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_properties_encode()
+
+== lzma_properties_encode ret
+store what is needed of a filter's options
+FUNCTION
+Writes what the decoder must know of the options. The filter's id is not included.
+INPUTS
+filter - one filter, with its options.
+props - buffer of the size from lzma_properties_size().
+RESULT
+ret - LZMA_OK or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_properties_size(), lzma_properties_decode()
+
+== lzma_properties_decode ret
+make a filter's options from the stored ones
+FUNCTION
+Allocates the options and sets filter->options to them, or to NULL if there are
+none.
+INPUTS
+filter - the filter. Its id must be set.
+allocator - NULL, or your own: see --memory--.
+props - the stored options.
+props_size - their exact length.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_MEM_ERROR.
+NOTES
+Free the options with lzma_freeA(), or with your own allocator.
+SEE ALSO
+lzma_properties_encode(), lzma_freeA()
+
+== lzma_filter_flags_size ret
+get the size of a filter's entry in a block header
+FUNCTION
+Tells how many bytes lzma_filter_flags_encode() writes.
+INPUTS
+size - a longword to store the size in.
+filter - one filter, with its options.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_filter_flags_encode()
+
+== lzma_filter_flags_encode ret
+store a filter's id and options
+FUNCTION
+Writes the id, the size of the options and the options, as in .xz files.
+INPUTS
+filter - one filter, with its options.
+out - buffer to write to.
+out_pos - where in out to start. Moved on.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR, or LZMA_PROG_ERROR if there is not enough room.
+SEE ALSO
+lzma_filter_flags_size(), lzma_filter_flags_decode()
+
+== lzma_filter_flags_decode ret
+read a filter's id and options
+FUNCTION
+Sets the id, and allocates the options.
+INPUTS
+filter - the lzma_filter to fill in. What was in it is not freed.
+allocator - NULL, or your own: see --memory--.
+in - the buffer to read from.
+in_pos - where in it to start. Moved on, perhaps even after an error.
+in_size - length of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR, LZMA_MEM_ERROR or LZMA_DATA_ERROR.
+NOTES
+Free the options with lzma_freeA(), or with your own allocator.
+SEE ALSO
+lzma_filter_flags_encode(), lzma_freeA()
+
+== lzma_str_to_filters message
+make filters from text
+FUNCTION
+Reads a preset such as "6" or "9e", or a list of filters such as
+"x86 lzma2:preset=1,dict=64KiB", and fills in the array. The options are
+allocated. Good for a program's arguments and tool types.
+INPUTS
+str - the text, in lower case. Filters are separated by spaces or "--".
+error_pos - an int to store the position of the error in, or the length of the
+    text if there is none. Can be NULL.
+filters - array of LZMA_FILTERS_MAX + 1 entries to fill in.
+flags - 0, LZMA_STR_ALL_FILTERS to allow filters that .xz files cannot have, or
+    LZMA_STR_NO_VALIDATION to skip the test of the whole chain.
+allocator - NULL, or your own: see --memory--.
+RESULT
+message - NULL if all is well, or what is wrong, in English. Read only.
+NOTES
+Free the options with lzma_filters_free().
+SEE ALSO
+lzma_str_from_filters(), lzma_str_list_filters(), lzma_filters_free()
+
+== lzma_str_from_filters ret
+make text from filters
+FUNCTION
+The reverse of lzma_str_to_filters().
+INPUTS
+str - pointer to a string pointer, which is set to the new text, or to NULL if
+    this fails.
+filters - the filters.
+flags - 0 for the names only, LZMA_STR_ENCODER for all options, or
+    LZMA_STR_DECODER for those that matter for unpacking. LZMA_STR_GETOPT_LONG
+    puts "--" before each filter and LZMA_STR_NO_SPACES leaves out the spaces.
+allocator - NULL, or your own: see --memory--.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR, LZMA_MEM_ERROR or LZMA_PROG_ERROR.
+NOTES
+Free the text with lzma_freeA(), or with your own allocator.
+SEE ALSO
+lzma_str_to_filters(), lzma_freeA()
+
+== lzma_str_list_filters ret
+list filters and their options as text
+FUNCTION
+Makes text that a program can show as help for what lzma_str_to_filters() takes.
+INPUTS
+str - pointer to a string pointer, which is set to the new text, or to NULL if
+    this fails.
+filter_id - a filter's id, a 64-bit number, or LZMA_VLI_UNKNOWN for all of them.
+flags - 0 for the names only, or LZMA_STR_ENCODER or LZMA_STR_DECODER to add the
+    options. LZMA_STR_ALL_FILTERS and LZMA_STR_GETOPT_LONG can be added.
+allocator - NULL, or your own: see --memory--.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR, LZMA_MEM_ERROR or LZMA_PROG_ERROR.
+NOTES
+Free the text with lzma_freeA(), or with your own allocator.
+SEE ALSO
+lzma_str_to_filters(), lzma_freeA()
+
+== lzma_check_is_supported supported
+ask whether there is a kind of check
+FUNCTION
+Tells whether the library can calculate a check.
+INPUTS
+check - LZMA_CHECK_NONE, LZMA_CHECK_CRC32, LZMA_CHECK_CRC64 or LZMA_CHECK_SHA256,
+    which this library all has, or another number.
+RESULT
+supported - true or false.
+SEE ALSO
+lzma_check_size()
+
+== lzma_check_size size
+get the size of a check
+FUNCTION
+Tells how many bytes a check takes in a file.
+INPUTS
+check - 0 to 15. It need not be supported.
+RESULT
+size - in bytes, or UINT32_MAX for another number.
+SEE ALSO
+lzma_check_is_supported()
+
+== lzma_crc32 newcrc
+calculate a CRC-32
+FUNCTION
+The usual CRC-32, the same as in ZIP files and PNG pictures.
+INPUTS
+buf - the data.
+size - its length.
+crc - 0, or the result for the data before this.
+RESULT
+newcrc - the CRC of all data so far.
+SEE ALSO
+lzma_crc64()
+
+== lzma_crc64 newcrc
+calculate a CRC-64
+FUNCTION
+The CRC-64 of .xz files, with the polynomial of ECMA-182.
+INPUTS
+buf - the data.
+size - its length.
+crc - 0, or the result for the data before this, a 64-bit number.
+RESULT
+newcrc - the CRC of all data so far, a 64-bit number.
+SEE ALSO
+lzma_crc32(), --64-bit-numbers--
+
+== lzma_get_check check
+get the kind of check a file has
+FUNCTION
+Call it only right after lzma_code() has returned LZMA_NO_CHECK,
+LZMA_UNSUPPORTED_CHECK or LZMA_GET_CHECK: see --decoder-flags--.
+INPUTS
+strm - the stream.
+RESULT
+check - for example LZMA_CHECK_CRC64.
+SEE ALSO
+lzma_stream_decoder()
+
+== lzma_stream_header_encode ret
+make the header of an .xz file
+FUNCTION
+Writes the first 12 bytes.
+INPUTS
+options - version must be 0, and check set. backward_size is not used.
+out - buffer of LZMA_STREAM_HEADER_SIZE bytes.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_stream_footer_encode(), lzma_stream_header_decode()
+
+== lzma_stream_footer_encode ret
+make the end of an .xz file
+FUNCTION
+Writes the last 12 bytes, which follow the index.
+INPUTS
+options - as for the header, with backward_size set to the size of the index:
+    lzma_index_size().
+out - buffer of LZMA_STREAM_HEADER_SIZE bytes.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_stream_header_encode(), lzma_stream_footer_decode()
+
+== lzma_stream_header_decode ret
+read the header of an .xz file
+FUNCTION
+Checks the first 12 bytes and fills in the structure.
+INPUTS
+options - the structure. backward_size becomes LZMA_VLI_UNKNOWN.
+in - LZMA_STREAM_HEADER_SIZE bytes.
+RESULT
+ret - LZMA_OK, LZMA_FORMAT_ERROR if this is not an .xz file, LZMA_DATA_ERROR or
+    LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_stream_header_encode(), lzma_stream_flags_compare()
+
+== lzma_stream_footer_decode ret
+read the end of an .xz file
+FUNCTION
+Checks the last 12 bytes and fills in the structure. backward_size is the size of
+the index before them.
+INPUTS
+options - the structure.
+in - LZMA_STREAM_HEADER_SIZE bytes.
+RESULT
+ret - LZMA_OK, LZMA_FORMAT_ERROR, LZMA_DATA_ERROR or LZMA_OPTIONS_ERROR.
+SEE ALSO
+lzma_stream_footer_encode(), lzma_stream_flags_compare()
+
+== lzma_stream_flags_compare ret
+compare the header and the end of an .xz file
+FUNCTION
+Tells whether both say the same, as they must. backward_size is only compared if
+it is known in both.
+INPUTS
+a - one structure.
+b - the other.
+RESULT
+ret - LZMA_OK if they are equal, LZMA_DATA_ERROR if not, LZMA_OPTIONS_ERROR or
+    LZMA_PROG_ERROR if one is not valid.
+SEE ALSO
+lzma_stream_header_decode(), lzma_stream_footer_decode()
+
+== lzma_block_header_size ret
+calculate the size of a block's header
+FUNCTION
+Sets block->header_size.
+INPUTS
+block - version, check, filters, compressed_size and uncompressed_size must be set.
+    The sizes can be LZMA_VLI_UNKNOWN.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+NOTES
+You can make header_size larger, in steps of 4 up to LZMA_BLOCK_HEADER_SIZE_MAX, to
+leave space.
+SEE ALSO
+lzma_block_header_encode()
+
+== lzma_block_header_encode ret
+make a block's header
+FUNCTION
+Writes block->header_size bytes.
+INPUTS
+block - as for lzma_block_header_size(), after that has set header_size.
+out - buffer of block->header_size bytes.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_block_header_size(), lzma_block_encoder()
+
+== lzma_block_header_decode ret
+read a block's header
+FUNCTION
+Checks the header and fills in the sizes and filters. The options of the filters
+are allocated.
+INPUTS
+block - version, check and header_size must be set, and filters must point to an
+    array of LZMA_FILTERS_MAX + 1 entries. The macro
+    lzma_block_header_size_decode() gives the size from the first byte.
+allocator - NULL, or your own: see --memory--.
+in - the header, block->header_size bytes.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR, LZMA_DATA_ERROR, LZMA_MEM_ERROR or
+    LZMA_PROG_ERROR.
+NOTES
+A first byte of 0 is not a block, but the index.
+
+Free the options with lzma_filters_free(). Before that you can lower the dict_size
+of LZMA2 to the size of the unpacked data, if you know it. Unpacking then takes
+less memory.
+SEE ALSO
+lzma_block_buffer_decode(), lzma_block_decoder(), lzma_filters_free()
+
+== lzma_block_compressed_size ret
+get a block's packed size from the index
+FUNCTION
+Checks unpadded_size and sets block->compressed_size with it, or compares it with
+the size that is there.
+INPUTS
+block - header_size and check must be set.
+unpadded_size - the size from the index, a 64-bit number.
+RESULT
+ret - LZMA_OK, LZMA_DATA_ERROR if the sizes don't agree, or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_block_unpadded_size()
+
+== lzma_block_unpadded_size size
+get a block's size for the index
+FUNCTION
+Adds the sizes of header, packed data and check, for lzma_index_append().
+INPUTS
+block - after encoding or decoding.
+RESULT
+size - a 64-bit number, 0 if the block is not valid, or LZMA_VLI_UNKNOWN.
+SEE ALSO
+lzma_block_total_size(), lzma_index_append()
+
+== lzma_block_total_size size
+get the size a block takes in a file
+FUNCTION
+The same as lzma_block_unpadded_size(), rounded up to 4 bytes.
+INPUTS
+block - after encoding or decoding.
+RESULT
+size - a 64-bit number, 0 if the block is not valid, or LZMA_VLI_UNKNOWN.
+SEE ALSO
+lzma_block_unpadded_size()
+
+== lzma_block_encoder ret
+set up a stream to pack a block
+FUNCTION
+lzma_code() then writes the packed data, padding and check, but not the header. It
+takes LZMA_RUN, LZMA_FINISH and, if all of the filters can do it, LZMA_SYNC_FLUSH.
+INPUTS
+strm - the stream.
+block - version, check and filters must be set, and stay valid until the end. The
+    sizes are set at the end.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_OPTIONS_ERROR, LZMA_UNSUPPORTED_CHECK or
+    LZMA_PROG_ERROR.
+SEE ALSO
+lzma_block_header_encode(), lzma_block_decoder()
+
+== lzma_block_decoder ret
+set up a stream to unpack a block
+FUNCTION
+lzma_code() then expects the data after the header. It takes LZMA_RUN and
+LZMA_FINISH.
+INPUTS
+strm - the stream.
+block - from lzma_block_header_decode(). It must stay valid until the end.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_block_header_decode(), lzma_block_buffer_decode()
+
+== lzma_block_buffer_bound size
+get the largest size a block can have
+FUNCTION
+Tells how large a buffer lzma_block_buffer_encode() needs to be sure to succeed.
+INPUTS
+uncompressed_size - length of the data.
+RESULT
+size - in bytes, or 0 if the data is too long.
+SEE ALSO
+lzma_block_buffer_encode()
+
+== lzma_block_buffer_encode ret
+pack a buffer to a block
+FUNCTION
+Writes the header, the packed data and the check in one call, and sets the sizes in
+the structure. Data that does not pack is stored.
+INPUTS
+block - version, check and filters must be set.
+allocator - NULL, or your own: see --memory--.
+in - the data.
+in_size - its length.
+out - buffer for the block.
+out_pos - where in out to start. Moved on if this succeeds.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if it does not fit, LZMA_MEM_ERROR,
+    LZMA_OPTIONS_ERROR, LZMA_UNSUPPORTED_CHECK or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_block_buffer_bound(), lzma_block_uncomp_encode(), lzma_index_append()
+
+== lzma_block_uncomp_encode ret
+store a buffer in a block without packing
+FUNCTION
+Makes a valid block, with the data as it is.
+INPUTS
+block - version and check must be set. filters is not used.
+in - the data.
+in_size - its length.
+out - buffer for the block, of lzma_block_buffer_bound() bytes.
+out_pos - where in out to start. Moved on if this succeeds.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if it does not fit, LZMA_OPTIONS_ERROR,
+    LZMA_UNSUPPORTED_CHECK or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_block_buffer_encode()
+
+== lzma_block_buffer_decode ret
+unpack a block in memory
+FUNCTION
+Unpacks a block in one call, once its header has been read.
+INPUTS
+block - from lzma_block_header_decode().
+allocator - NULL, or your own: see --memory--.
+in - the buffer with the block.
+in_pos - where in it the data after the header starts. Moved on if this succeeds.
+in_size - length of the whole buffer.
+out - buffer for the data.
+out_pos - where in out to start. Moved on if this succeeds.
+out_size - size of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if out is too small, LZMA_DATA_ERROR,
+    LZMA_MEM_ERROR, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+NOTES
+There is no memory limit. To know the need beforehand, call
+lzma_raw_decoder_memusage() with block->filters.
+SEE ALSO
+lzma_block_header_decode(), lzma_block_decoder()
+
+== lzma_index_memusage bytes
+get the memory an index needs
+FUNCTION
+Calculates how much memory an lzma_index of this size takes.
+INPUTS
+streams - number of .xz streams, a 64-bit number.
+blocks - number of blocks, a 64-bit number.
+RESULT
+bytes - a 64-bit number, or UINT64_MAX if there are too many.
+SEE ALSO
+lzma_index_memused()
+
+== lzma_index_memused bytes
+get the memory an index uses
+FUNCTION
+Tells how much memory the index takes now.
+INPUTS
+i - the index.
+RESULT
+bytes - a 64-bit number.
+SEE ALSO
+lzma_index_memusage()
+
+== lzma_index_init i
+make an empty index
+FUNCTION
+An index lists the blocks of an .xz file, with their sizes. It makes it possible to
+start reading in the middle.
+INPUTS
+allocator - NULL, or your own: see --memory--.
+RESULT
+i - the index, or NULL if there is not enough memory.
+SEE ALSO
+lzma_index_append(), lzma_index_end(), lzma_file_info_decoder()
+
+== lzma_index_end -
+free an index
+FUNCTION
+Frees all memory of the index.
+INPUTS
+i - the index, or NULL.
+allocator - the one it was made with.
+SEE ALSO
+lzma_index_init()
+
+== lzma_index_append ret
+add a block to an index
+FUNCTION
+Adds the next block of the last stream.
+INPUTS
+i - the index.
+allocator - the one it was made with.
+unpadded_size - from lzma_block_unpadded_size(), a 64-bit number.
+uncompressed_size - length of the unpacked data, a 64-bit number.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_DATA_ERROR if the file would get too large, or
+    LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_buffer_encode()
+
+== lzma_index_stream_flags ret
+tell an index about the header of its stream
+FUNCTION
+Sets the flags of the last stream, for lzma_index_checks() and the iterators.
+INPUTS
+i - the index.
+stream_flags - the structure from the header or end of the file. It is copied.
+RESULT
+ret - LZMA_OK, LZMA_OPTIONS_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_checks()
+
+== lzma_index_checks mask
+get the kinds of check in a file
+FUNCTION
+Gives a bit for each kind of check that the streams have. Only for streams whose
+flags are known.
+INPUTS
+i - the index.
+RESULT
+mask - bit n is set for the check with number n, for example
+    LZMA_INDEX_CHECK_MASK_CRC32.
+SEE ALSO
+lzma_index_stream_flags()
+
+== lzma_index_stream_padding ret
+tell an index about the zeros after its stream
+FUNCTION
+Sets how many bytes of padding follow the last stream.
+INPUTS
+i - the index.
+stream_padding - a 64-bit number, a multiple of 4.
+RESULT
+ret - LZMA_OK, LZMA_DATA_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_cat()
+
+== lzma_index_stream_count count
+get the number of streams
+FUNCTION
+Tells how many .xz streams the index has.
+INPUTS
+i - the index.
+RESULT
+count - a 64-bit number.
+SEE ALSO
+lzma_index_block_count()
+
+== lzma_index_block_count count
+get the number of blocks
+FUNCTION
+Tells how many blocks all streams have together.
+INPUTS
+i - the index.
+RESULT
+count - a 64-bit number.
+SEE ALSO
+lzma_index_stream_count()
+
+== lzma_index_size size
+get the size of an index in a file
+FUNCTION
+Tells how many bytes lzma_index_buffer_encode() writes. This is also the
+backward_size for the end of the file.
+INPUTS
+i - the index.
+RESULT
+size - a 64-bit number.
+SEE ALSO
+lzma_index_buffer_encode(), lzma_stream_footer_encode()
+
+== lzma_index_stream_size size
+get the size of a stream
+FUNCTION
+Tells how large the file would be if all blocks were in one stream, header, index
+and end included.
+INPUTS
+i - the index.
+RESULT
+size - a 64-bit number.
+SEE ALSO
+lzma_index_file_size()
+
+== lzma_index_total_size size
+get the size of all blocks
+FUNCTION
+Tells how many bytes the blocks take in the file.
+INPUTS
+i - the index.
+RESULT
+size - a 64-bit number.
+SEE ALSO
+lzma_index_file_size()
+
+== lzma_index_file_size size
+get the size of the file
+FUNCTION
+Tells how large the file is, with all streams and padding.
+INPUTS
+i - the index.
+RESULT
+size - a 64-bit number.
+SEE ALSO
+lzma_index_uncompressed_size()
+
+== lzma_index_uncompressed_size size
+get the size of the unpacked data
+FUNCTION
+Tells how large all data in the file is when unpacked.
+INPUTS
+i - the index.
+RESULT
+size - a 64-bit number.
+NOTES
+For the size of an .xz file without unpacking it, get its index with
+lzma_file_info_decoder().
+SEE ALSO
+lzma_file_info_decoder(), lzma_index_file_size()
+
+== lzma_index_iter_init -
+start going through an index
+FUNCTION
+Sets up an iterator, a structure that stands for one place in the index. It
+allocates nothing.
+INPUTS
+iter - the lzma_index_iter to set up.
+i - the index. It must stay there while the iterator is used.
+NOTES
+Blocks may be added to the index meanwhile, but after lzma_index_cat() an
+iterator of the second index is not valid.
+SEE ALSO
+lzma_index_iter_next(), lzma_index_iter_locate()
+
+== lzma_index_iter_rewind -
+go back to the start of an index
+FUNCTION
+The next lzma_index_iter_next() gives the first stream or block again.
+INPUTS
+iter - the iterator.
+SEE ALSO
+lzma_index_iter_next()
+
+== lzma_index_iter_next end
+go to the next stream or block
+FUNCTION
+Fills in the iterator with the sizes and offsets of the next one, as 64-bit
+numbers: iter->stream and iter->block.
+INPUTS
+iter - the iterator.
+mode - LZMA_INDEX_ITER_ANY for the next block, or the next stream if that has
+    none; LZMA_INDEX_ITER_STREAM; LZMA_INDEX_ITER_BLOCK; or
+    LZMA_INDEX_ITER_NONEMPTY_BLOCK.
+RESULT
+end - TRUE if there is none, and the iterator is not changed. FALSE if it was
+    filled in.
+SEE ALSO
+lzma_index_iter_init(), lzma_index_iter_locate()
+
+== lzma_index_iter_locate end
+find the block with a position
+FUNCTION
+Finds the block that has a given byte of the unpacked data. To read from there,
+seek to iter->block.compressed_file_offset in the file and unpack that block.
+INPUTS
+iter - the iterator.
+target - position in the unpacked data, a 64-bit number.
+RESULT
+end - TRUE if the data is not that long, and the iterator is not changed. FALSE if
+    it was filled in.
+SEE ALSO
+lzma_index_iter_next(), lzma_block_header_decode()
+
+== lzma_index_cat ret
+join two indexes
+FUNCTION
+Adds the streams of src after those of dest, for files that follow each other. If
+this succeeds, src is part of dest and must not be used or freed any more.
+INPUTS
+dest - the index to add to.
+src - the index to add.
+allocator - the one both were made with.
+RESULT
+ret - LZMA_OK, LZMA_DATA_ERROR if the file would get too large, LZMA_MEM_ERROR or
+    LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_stream_padding()
+
+== lzma_index_dup copy
+copy an index
+FUNCTION
+Makes a copy with memory of its own.
+INPUTS
+i - the index.
+allocator - NULL, or your own: see --memory--.
+RESULT
+copy - the new index, or NULL if there is not enough memory.
+SEE ALSO
+lzma_index_end()
+
+== lzma_index_encoder ret
+set up a stream to write an index
+FUNCTION
+lzma_code() then writes the index as it is in a file. It takes LZMA_RUN and
+LZMA_FINISH, and needs no input.
+INPUTS
+strm - the stream.
+i - the index. It must stay there until the end.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_buffer_encode()
+
+== lzma_index_decoder ret
+set up a stream to read an index
+FUNCTION
+lzma_code() then reads the index of a file and makes an lzma_index. It takes
+LZMA_RUN and LZMA_FINISH.
+INPUTS
+strm - the stream.
+i - pointer to an index pointer. It is set to NULL now, and to the new index when
+    lzma_code() returns LZMA_STREAM_END.
+memlimit - the most memory the index may take, a 64-bit number.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_buffer_decode(), lzma_index_end()
+
+== lzma_index_buffer_encode ret
+write an index to a buffer
+FUNCTION
+Writes the index as it is in a file, in one call.
+INPUTS
+i - the index.
+out - buffer for it.
+out_pos - where in out to start. Moved on if this succeeds.
+out_size - size of the whole buffer. lzma_index_size() bytes are needed.
+RESULT
+ret - LZMA_OK, LZMA_BUF_ERROR if it does not fit, or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_size(), lzma_index_buffer_decode()
+
+== lzma_index_buffer_decode ret
+read an index from a buffer
+FUNCTION
+Makes an lzma_index from the index of a file, in one call.
+INPUTS
+i - pointer to an index pointer, which is set to the new index, or to NULL if this
+    fails.
+memlimit - pointer to the most memory it may take, a 64-bit number. If that is not
+    enough, what is needed is stored there.
+allocator - NULL, or your own: see --memory--.
+in - the buffer.
+in_pos - where in it the index starts. Moved on if this succeeds.
+in_size - length of the whole buffer.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR, LZMA_MEMLIMIT_ERROR, LZMA_DATA_ERROR or
+    LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_decoder(), lzma_index_end()
+
+== lzma_file_info_decoder ret
+set up a stream to get the index of a whole file
+FUNCTION
+Finds the index of an .xz file, with all its streams, by reading only the start and
+the end. Nothing is unpacked.
+
+Start lzma_code() at the beginning of the file. When it returns LZMA_SEEK_NEEDED,
+seek to strm->seek_pos in the file, a 64-bit number, set avail_in to 0 and go on
+with input from there. LZMA_STREAM_END means that the index is ready.
+INPUTS
+strm - the stream.
+dest_index - pointer to an index pointer, which is set at the end.
+memlimit - the most memory the index may take, a 64-bit number.
+file_size - length of the file, a 64-bit number.
+RESULT
+ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_PROG_ERROR.
+EXAMPLE
+/* The size of the data in an .xz file, or -1 */
+lzma_stream s = LZMA_STREAM_INIT;
+lzma_index *index = NULL;
+int64_t size = -1;
+lzma_ret r = lzma_file_info_decoder(&s, &index, 1000000, filesize);
+
+while (r == LZMA_OK) {
+    if (s.avail_in == 0) {
+        LONG n = Read(file, buf, sizeof buf);
+        if (n <= 0) break;
+        s.next_in = buf;
+        s.avail_in = n;
+    }
+    r = lzma_code(&s, LZMA_RUN);
+    if (r == LZMA_SEEK_NEEDED) {
+        if (Seek(file, (LONG)s.seek_pos, OFFSET_BEGINNING) < 0) break;
+        s.avail_in = 0;
+        r = LZMA_OK;
+    }
+}
+if (r == LZMA_STREAM_END) {
+    size = lzma_index_uncompressed_size(index);
+    lzma_index_end(index, NULL);
+}
+lzma_end(&s);
+NOTES
+Only LZMA_STREAM_END gives you the index. Before that, do not free it.
+SEE ALSO
+lzma_index_uncompressed_size(), lzma_index_iter_locate()
+
+== lzma_index_hash_init index_hash
+start checking an index while unpacking
+FUNCTION
+An lzma_index_hash is for programs that read .xz files block by block without
+seeking. It checks that the index agrees with the blocks, in a small and fixed
+amount of memory.
+INPUTS
+index_hash - one to use again, or NULL to allocate one.
+allocator - NULL, or your own: see --memory--.
+RESULT
+index_hash - the hash, or NULL if there is not enough memory.
+SEE ALSO
+lzma_index_hash_append(), lzma_index_hash_end()
+
+== lzma_index_hash_end -
+free an index hash
+FUNCTION
+Frees its memory.
+INPUTS
+index_hash - the hash, or NULL.
+allocator - the one it was made with.
+SEE ALSO
+lzma_index_hash_init()
+
+== lzma_index_hash_append ret
+add a block to an index hash
+FUNCTION
+Call it after each block.
+INPUTS
+index_hash - the hash.
+unpadded_size - from lzma_block_unpadded_size(), a 64-bit number.
+uncompressed_size - length of the unpacked data, a 64-bit number.
+RESULT
+ret - LZMA_OK, LZMA_DATA_ERROR or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_hash_decode()
+
+== lzma_index_hash_decode ret
+compare an index with the blocks
+FUNCTION
+Reads the index of the file, after the last block. It can be given in pieces.
+INPUTS
+index_hash - the hash. No more blocks can be added after this.
+in - the buffer with the index, or the next piece of it.
+in_pos - where in the buffer to start. Moved on.
+in_size - length of the whole buffer.
+RESULT
+ret - LZMA_STREAM_END if the index is complete and right, LZMA_OK if more input is
+    needed, LZMA_DATA_ERROR, LZMA_BUF_ERROR if there was no input, or
+    LZMA_PROG_ERROR.
+SEE ALSO
+lzma_index_hash_append()
+
+== lzma_index_hash_size size
+get the size the index must have
+FUNCTION
+Tells how large the index of the blocks so far is in a file, to compare with
+backward_size.
+INPUTS
+index_hash - the hash.
+RESULT
+size - a 64-bit number.
+SEE ALSO
+lzma_index_size()
+
+== lzma_vli_encode ret
+store a number in as few bytes as possible
+FUNCTION
+Writes a number as in .xz files: 7 bits to a byte, the lowest first, and the top
+bit set in all bytes but the last.
+INPUTS
+vli - the number, 64 bits, up to LZMA_VLI_MAX.
+vli_pos - NULL to do it in one call. For writing in pieces: how many bytes of it
+    are written, 0 at first.
+out - buffer to write to.
+out_pos - where in out to start. Moved on.
+out_size - size of the whole buffer.
+RESULT
+ret - In one call: LZMA_OK, or LZMA_PROG_ERROR if there is not enough room. In
+    pieces: LZMA_STREAM_END when it is complete, LZMA_OK if not, LZMA_BUF_ERROR if
+    there was no room, or LZMA_PROG_ERROR.
+SEE ALSO
+lzma_vli_decode(), lzma_vli_size()
+
+== lzma_vli_decode ret
+read a number stored by lzma_vli_encode()
+FUNCTION
+Reads a number of 1 to 9 bytes.
+INPUTS
+vli - a 64-bit number to store the result in.
+vli_pos - NULL to do it in one call. For reading in pieces: how many bytes of it are
+    read, 0 at first.
+in - the buffer to read from.
+in_pos - where in it to start. Moved on.
+in_size - length of the whole buffer.
+RESULT
+ret - In one call: LZMA_OK, or LZMA_DATA_ERROR. In pieces: LZMA_STREAM_END when it
+    is complete, LZMA_OK if not, LZMA_BUF_ERROR if there was no input, or
+    LZMA_DATA_ERROR.
+SEE ALSO
+lzma_vli_encode()
+
+== lzma_vli_size size
+get the size of a stored number
+FUNCTION
+Tells how many bytes lzma_vli_encode() writes.
+INPUTS
+vli - the number, 64 bits.
+RESULT
+size - 1 to 9, or 0 if it is larger than LZMA_VLI_MAX.
+SEE ALSO
+lzma_vli_encode()
+
+== lzma_bcj_arm64_encode done
+prepare 64-bit ARM code for packing
+FUNCTION
+Changes branch addresses in a buffer from relative to absolute, so that the code
+packs better. This is the filter LZMA_FILTER_ARM64 alone.
+INPUTS
+start_offset - position of buf in the program, a multiple of 4.
+buf - the code. It is changed in place.
+size - its length.
+RESULT
+done - how many bytes were handled. The few that are left must come first in the
+    next call, or stay as they are at the end.
+SEE ALSO
+lzma_bcj_arm64_decode()
+
+== lzma_bcj_arm64_decode done
+undo lzma_bcj_arm64_encode()
+FUNCTION
+Changes the addresses back.
+INPUTS
+start_offset - as for encoding.
+buf - the code. It is changed in place.
+size - its length.
+RESULT
+done - how many bytes were handled.
+SEE ALSO
+lzma_bcj_arm64_encode()
+
+== lzma_bcj_riscv_encode done
+prepare RISC-V code for packing
+FUNCTION
+Changes branch addresses in a buffer from relative to absolute, so that the code
+packs better. This is the filter LZMA_FILTER_RISCV alone.
+INPUTS
+start_offset - position of buf in the program, a multiple of 2.
+buf - the code. It is changed in place.
+size - its length.
+RESULT
+done - how many bytes were handled. The few that are left must come first in the
+    next call, or stay as they are at the end.
+SEE ALSO
+lzma_bcj_riscv_decode()
+
+== lzma_bcj_riscv_decode done
+undo lzma_bcj_riscv_encode()
+FUNCTION
+Changes the addresses back.
+INPUTS
+start_offset - as for encoding.
+buf - the code. It is changed in place.
+size - its length.
+RESULT
+done - how many bytes were handled.
+SEE ALSO
+lzma_bcj_riscv_encode()
+
+== lzma_bcj_x86_encode done
+prepare x86 code for packing
+FUNCTION
+Changes branch addresses in a buffer from relative to absolute, so that the code
+packs better. This is the filter LZMA_FILTER_X86 alone.
+INPUTS
+start_offset - position of buf in the program.
+buf - the code. It is changed in place.
+size - its length.
+RESULT
+done - how many bytes were handled. The few that are left stay as they are at the
+    end.
+NOTES
+Nothing is remembered between calls, so give it all of the code at once.
+SEE ALSO
+lzma_bcj_x86_decode()
+
+== lzma_bcj_x86_decode done
+undo lzma_bcj_x86_encode()
+FUNCTION
+Changes the addresses back.
+INPUTS
+start_offset - as for encoding.
+buf - the code. It is changed in place.
+size - its length.
+RESULT
+done - how many bytes were handled.
+SEE ALSO
+lzma_bcj_x86_encode()
+
+== lzma_freeA -
+free memory that a function allocated for you
+FUNCTION
+Frees what the library allocated with a NULL allocator and handed to you: a string,
+or the options of a filter. Not in liblzma, whose documentation says to call free()
+here.
+INPUTS
+ptr - the memory, or NULL.
+NOTES
+Use lzma_end(), lzma_index_end() and lzma_index_hash_end() for a stream, an index
+and an index hash.
+SEE ALSO
+lzma_filters_free(), --memory--

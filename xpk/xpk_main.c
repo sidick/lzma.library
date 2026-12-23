@@ -1,7 +1,8 @@
 /* xpkL2XZ.library: LZMA2 for XPK, through lzma.library.
  *
  * Format: each packed XPK chunk is one complete .xz stream, like those of Chris
- * Young's xpkL2XZ.library for AmigaOS 4, so each can unpack the other's files.
+ * Young's xpkL2XZ.library for AmigaOS 4, so each should unpack the other's
+ * files. That is untested: there was no file from that packer to try.
  * The streams made here have no check of their own: XPK's chunk header has one,
  * and both sizes. Chunks are independent, so they can be unpacked in any order. */
 #include <exec/types.h>
