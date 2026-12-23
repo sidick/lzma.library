@@ -5,8 +5,9 @@ AmigaOS, for a 68020 or better. A sister of
 [lz4.library](https://github.com/sidick/lz4.library) and
 [zstd.library](https://github.com/sidick/zstd.library), with the same layout.
 
-**Not released yet**, and the order of its functions may still change. All testing
-so far is in emulators, [volamos](https://github.com/sidick/volamos) and Copperline:
+Download it from the
+[releases page](https://github.com/sidick/lzma.library/releases). All testing so
+far is in emulators, [volamos](https://github.com/sidick/volamos) and Copperline:
 **it has not run on a real Amiga**. `release/README.txt` says what was tested.
 
 `lzma.library` has liblzma's functions under their usual names, 108 of them, and one
@@ -55,7 +56,7 @@ by other means. If you can try it, confirmation would be very welcome, as an
 The Amiga build needs Docker, and `fetch-xpk.sh` needs `lha`. The libraries end
 up in `build/amiga-68020`. They run on a 68020, 68030, 68040 and 68060, and do not
 open on anything older. The source also builds and passes its tests for a 68000,
-with `CPU=68000`, but there will be no release for it.
+with `CPU=68000`, but there is no release for it.
 
     tools/amiga-make test-dist         # build/dist/lzma_library.lha, tested
 
