@@ -25,9 +25,9 @@ AHEADERS  = $(HEADERS) $(wildcard library/*.h library/include/*.h) Makefile.amig
 GENERATED = $(GEN)/gates.c $(GEN)/gateproto.h $(GEN)/functable.inc \
             $(GEN)/clib/lzma_protos.h $(GEN)/inline/lzma.h $(GEN)/proto/lzma.h
 
-.PHONY: all test test-library test-xpk clean FORCE
+.PHONY: all test test-library test-xpk test-corpus clean FORCE
 all: $(B)/lzma.library $(B)/test_library $(B)/test_cxx $(B)/test_oldcpu \
-     $(B)/compressors/xpkL2XZ.library $(B)/test_xpk
+     $(B)/compressors/xpkL2XZ.library $(B)/test_xpk $(B)/test_corpus
 
 GATE = --gateprefix=gate_ --libarg=none
 $(GEN)/gates.c:            MODE = gatestubs $(GATE)
@@ -83,7 +83,7 @@ $(B)/compressors/xpkL2XZ.library: $(B)/noexec.o $(B)/xpk_main.o
 	@mkdir -p $(@D)
 	$(CC) $(CPUFLAGS) -nostartfiles -o $@ $^ -lgcc
 	$(AMIGA)/bin/m68k-amigaos-size $@
-$(B)/test_xpk: tests/test_xpk.c $(XPK)/include/xpk/xpk.h $(GENERATED) $(AHEADERS)
+$(B)/test_xpk $(B)/test_corpus: $(B)/%: tests/%.c $(XPK)/include/xpk/xpk.h $(GENERATED) $(AHEADERS)
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(CLIENT) -I$(XPK)/include -o $@ $<
 $(B)/xpkmaster.library: $(XPK)/xpkmaster.library
@@ -95,7 +95,7 @@ RUN_CPU ?= $(CPU)
 # A 4 KB caller stack, memory checking, and files exchanged with the host build.
 RUN = cd $(B) && $(VOLAMOS) --cpu $(RUN_CPU) --stack 4096 --libs-dir . --sanitize --sanitize-lowmem --sanitize-wild --dirty-heap -V WORK:. --cwd WORK:
 HOST = build/host-$(shell uname -s)
-test: test-library test-xpk
+test: test-library test-xpk test-corpus
 test-library: all $(HOST)/host_client
 	tests/check_vectors.py $(SFD) tests/test_library.c
 	$(RUN) test_library
@@ -106,6 +106,9 @@ test-library: all $(HOST)/host_client
 	$(RUN) test_library write amiga.xz
 	$(HOST)/host_client read $(B)/amiga.xz
 	cmp $(B)/host.xz $(B)/amiga.xz
+# The fixed files in tests/corpus. tools/make_corpus.py made them.
+test-corpus: all $(B)/xpkmaster.library
+	$(RUN) -V TESTS:$(CURDIR)/tests test_corpus TESTS:
 # Through the real xpkmaster.library, then with lzma.library missing.
 test-xpk: all $(B)/xpkmaster.library
 	$(RUN) test_xpk sanitized

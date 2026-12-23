@@ -1,0 +1,78 @@
+# Made by tools/make_corpus.py. README.md describes the lines.
+plain corpus/empty.bin 0 00000000
+plain corpus/one.bin 1 d3d99e8b
+plain corpus/short.bin 24 6d2791fd
+plain corpus/zeros.bin 70000 a6a9c8dc
+plain corpus/noise.bin 3000 3a2fe7a5
+plain corpus/text.bin 40000 1fb431e3
+plain corpus/mixed.bin 109000 f4b52c8a
+file corpus/empty.xz corpus/empty.bin
+file corpus/one.xz corpus/one.bin
+file corpus/short.xz corpus/short.bin
+file corpus/zeros.xz corpus/zeros.bin
+file corpus/noise.xz corpus/noise.bin
+file corpus/text-0.xz corpus/text.bin
+file corpus/text-3.xz corpus/text.bin
+file corpus/text-6.xz corpus/text.bin
+file corpus/text-9e.xz corpus/text.bin
+file corpus/mixed-0.xz corpus/mixed.bin
+file corpus/mixed-3.xz corpus/mixed.bin
+file corpus/mixed-6.xz corpus/mixed.bin
+file corpus/mixed-9e.xz corpus/mixed.bin
+file corpus/text-none.xz corpus/text.bin
+file corpus/text-crc32.xz corpus/text.bin
+file corpus/text-sha256.xz corpus/text.bin
+file corpus/mixed-options.xz corpus/mixed.bin
+file corpus/mixed-delta.xz corpus/mixed.bin
+file corpus/mixed-x86.xz corpus/mixed.bin
+file corpus/mixed-powerpc.xz corpus/mixed.bin
+file corpus/mixed-ia64.xz corpus/mixed.bin
+file corpus/mixed-arm.xz corpus/mixed.bin
+file corpus/mixed-armthumb.xz corpus/mixed.bin
+file corpus/mixed-arm64.xz corpus/mixed.bin
+file corpus/mixed-sparc.xz corpus/mixed.bin
+file corpus/mixed-riscv.xz corpus/mixed.bin
+file corpus/mixed-blocks.xz corpus/mixed.bin
+file corpus/text-streams.xz corpus/text.bin
+file corpus/text.lzma corpus/text.bin
+file corpus/empty.lzma corpus/empty.bin
+file corpus/short-size.lzma corpus/short.bin
+file corpus/text.lz corpus/text.bin
+badfile corpus/bad-magic.xz 80000 7
+badfile corpus/bad-header-check.xz 80000 9
+badfile corpus/bad-check-type.xz 80000 8
+badfile corpus/bad-block-header.xz 80000 9
+badfile corpus/bad-block-data.xz 80000 9
+badfile corpus/bad-content-check.xz 80000 9
+badfile corpus/bad-index.xz 80000 9
+badfile corpus/bad-footer.xz 80000 9
+badfile corpus/bad-cut-header.xz 80000 10
+badfile corpus/bad-cut-block.xz 80000 10
+badfile corpus/bad-cut-end.xz 80000 10
+badfile corpus/bad-more-after-end.xz 80000 9
+badfile corpus/bad-output-full.xz 39999 10
+badfile corpus/bad-filter.xz 80000 8
+badfile corpus/bad-dictionary-huge.xz 80000 6
+badfile corpus/bad-properties.lzma 80000 7
+badfile corpus/bad-crc.lz 80000 9
+badfile corpus/bad-version.lz 80000 8
+xpk corpus/mixed.xpk corpus/mixed.bin
+xpk corpus/mixed-chunks.xpk corpus/mixed.bin
+xpk corpus/noise.xpk corpus/noise.bin
+xpk corpus/text.xpk corpus/text.bin
+xpk corpus/os4-mode0.xpk corpus/mixed.bin
+xpk corpus/os4-mode70.xpk corpus/mixed.bin
+xpk corpus/os4-extreme.xpk corpus/mixed.bin
+xpk corpus/os4-delta4.xpk corpus/mixed.bin
+xpk corpus/os4-powerpc.xpk corpus/mixed.bin
+badxpk corpus/bad-file-header.xpk 40000 5
+badxpk corpus/bad-chunk-header.xpk 40000 5
+badxpk corpus/bad-data.xpk 40000 5
+badxpk corpus/bad-xz-magic.xpk 40000 14
+badxpk corpus/bad-xz-block-header.xpk 40000 14
+badxpk corpus/bad-xz-data.xpk 40000 14
+badxpk corpus/bad-xz-cut.xpk 40000 14
+badxpk corpus/bad-xz-header-only.xpk 40000 14
+badxpk corpus/bad-xz-long-header.xpk 40000 14
+badxpk corpus/bad-xz-short.xpk 40000 14
+<corpus/packed.txt
