@@ -146,6 +146,7 @@ dist:
 	for lib in lzma.library compressors/xpkL2XZ.library; do \
 	  $(AMIGA)/bin/m68k-amigaos-strip -o $(DIST)/Libs/$$lib build/amiga-68020/$$lib || exit 1; done
 	cp build/amiga-68020/bench tests/bench.dat release/BENCH.txt $(DIST)/Bench/
+	cp tests/bench.dat.LICENSE $(DIST)/LICENSE-ZSTD
 	cp $(API)/lzma.h library/include/lzma_amiga.h $(INC)/
 	cp $(API)/lzma/*.h $(INC)/lzma/
 	for h in clib/lzma_protos.h inline/lzma.h proto/lzma.h; do cp $(GEN)/$$h $(INC)/$$h || exit 1; done

@@ -40,4 +40,5 @@ xpkL2XZ.library needs lzma.library and xpkmaster.library (the XPK user
 package on Aminet).
 
 The licence is BSD 2-Clause for this library, and 0BSD for liblzma.
+The benchmark data has parts of Zstandard (BSD).
 Source: https://github.com/sidick/lzma.library

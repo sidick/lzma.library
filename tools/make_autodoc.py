@@ -16,7 +16,7 @@ import textwrap
 SECTIONS = {'FUNCTION', 'INPUTS', 'RESULT', 'EXAMPLE', 'NOTES', 'BUGS', 'SEE ALSO'}
 WIDTH = 78
 # In lzma.h, not vectors.
-MACROS = {'lzma_block_header_size_decode'}
+MACROS = {'lzma_block_header_size_decode', 'lzma_set_ext_size'}
 LIB = 'lzma.library'
 
 

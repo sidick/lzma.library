@@ -88,3 +88,6 @@ Licence
 
   BSD 2-Clause for the library and the packer: LICENSE. liblzma is by Lasse
   Collin and others, under the BSD Zero Clause License: LICENSE-XZ.
+
+  The benchmark's data, Bench/bench.dat, has parts of Zstandard, under a BSD
+  3-Clause licence: LICENSE-ZSTD. The libraries have nothing of it.

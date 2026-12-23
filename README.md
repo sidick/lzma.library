@@ -75,3 +75,7 @@ results.
 
 BSD 2-Clause: see `LICENSE`. liblzma is by Lasse Collin and others, under the BSD
 Zero Clause License; its source is in `upstream/`, unmodified, with its own `COPYING`.
+
+The benchmark data, `tests/bench.dat`, has parts of Zstandard, by Meta Platforms, Inc.
+and affiliates, and of `zstd.library`. Zstandard's BSD licence is in
+`tests/bench.dat.LICENSE`.

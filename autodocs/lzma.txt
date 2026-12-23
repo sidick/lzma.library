@@ -204,7 +204,9 @@ id LZMA_VLI_UNKNOWN ends the array.
 
     LZMA_FILTER_LZMA2      lzma_options_lzma, set by lzma_lzma_preset().
     LZMA_FILTER_LZMA1      The same options. Not in .xz files.
-    LZMA_FILTER_LZMA1EXT   LZMA1 without an end marker.
+    LZMA_FILTER_LZMA1EXT   LZMA1 without an end marker. Also set ext_flags
+                           to 0, and for unpacking the exact size of the
+                           data with the macro lzma_set_ext_size().
     LZMA_FILTER_DELTA      lzma_options_delta. For samples, pictures and
                            tables: dist is the distance in bytes between
                            values that are alike, 1 to 256.
@@ -663,8 +665,9 @@ lzma_lzma_preset()
 == lzma_lzma_preset failed
 fill in LZMA options from a preset
 FUNCTION
-Sets all fields of the structure. You can change some of them after that,
-dict_size above all: see --memory--.
+Sets all options of LZMA1 and LZMA2. You can change some of them after that,
+dict_size above all: see --memory--. The fields ext_flags, ext_size_low and
+ext_size_high are left as they are: only LZMA_FILTER_LZMA1EXT uses them.
 INPUTS
 options - the lzma_options_lzma to fill in.
 preset - 0 to 9, and flags: see lzma_easy_encoder().
@@ -771,8 +774,10 @@ FUNCTION
 Sets up a stream for lzma_code(), which takes LZMA_RUN and LZMA_FINISH.
 INPUTS
 strm - the stream.
-filters - the filters it was packed with. For LZMA2 only dict_size is used, and it
-    must not be smaller than when packing. LZMA1 also needs lc, lp and pb.
+filters - the filters it was packed with. Clear the options, then set
+    dict_size to no less than when packing. LZMA1 also needs lc, lp and pb. If
+    packing used a preset_dict, set it and preset_dict_size. Otherwise preset_dict
+    must be NULL.
 RESULT
 ret - LZMA_OK, LZMA_MEM_ERROR or LZMA_OPTIONS_ERROR.
 SEE ALSO
@@ -1154,7 +1159,8 @@ FUNCTION
 Checks unpadded_size and sets block->compressed_size with it, or compares it with
 the size that is there.
 INPUTS
-block - header_size and check must be set.
+block - version, header_size, check and compressed_size must be set. Set
+    compressed_size to LZMA_VLI_UNKNOWN, not 0, if it is not known.
 unpadded_size - the size from the index, a 64-bit number.
 RESULT
 ret - LZMA_OK, LZMA_DATA_ERROR if the sizes don't agree, or LZMA_PROG_ERROR.
