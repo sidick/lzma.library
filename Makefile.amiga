@@ -25,8 +25,9 @@ AHEADERS  = $(HEADERS) $(wildcard library/*.h library/include/*.h) Makefile.amig
 GENERATED = $(GEN)/gates.c $(GEN)/gateproto.h $(GEN)/functable.inc \
             $(GEN)/clib/lzma_protos.h $(GEN)/inline/lzma.h $(GEN)/proto/lzma.h
 
-.PHONY: all test test-library clean FORCE
-all: $(B)/lzma.library $(B)/test_library $(B)/test_cxx $(B)/test_oldcpu
+.PHONY: all test test-library test-xpk clean FORCE
+all: $(B)/lzma.library $(B)/test_library $(B)/test_cxx $(B)/test_oldcpu \
+     $(B)/compressors/xpkL2XZ.library $(B)/test_xpk
 
 GATE = --gateprefix=gate_ --libarg=none
 $(GEN)/gates.c:            MODE = gatestubs $(GATE)
@@ -71,12 +72,30 @@ $(B)/test_oldcpu: tests/test_oldcpu.c
 	@mkdir -p $(@D)
 	$(CC) -O2 -m68000 -msoft-float -Wall -Wextra -o $@ $<
 
+# The XPK sublibrary. tools/fetch-xpk.sh gets the headers and xpkmaster.library.
+XPK = third_party/xpk
+$(XPK)/include/xpk/xpk.h:
+	@echo 'run tools/fetch-xpk.sh first'; exit 1
+$(B)/xpk_main.o: xpk/xpk_main.c xpk/version.h $(XPK)/include/xpk/xpk.h $(GENERATED) $(AHEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(filter-out $(CPUFLAGS),$(CFLAGS)) $(INITFLAGS) $(CLIENT) -I$(XPK)/include -c -o $@ $<
+$(B)/compressors/xpkL2XZ.library: $(B)/noexec.o $(B)/xpk_main.o
+	@mkdir -p $(@D)
+	$(CC) $(CPUFLAGS) -nostartfiles -o $@ $^ -lgcc
+	$(AMIGA)/bin/m68k-amigaos-size $@
+$(B)/test_xpk: tests/test_xpk.c $(XPK)/include/xpk/xpk.h $(GENERATED) $(AHEADERS)
+	@mkdir -p $(@D)
+	$(CC) $(CFLAGS) $(CLIENT) -I$(XPK)/include -o $@ $<
+$(B)/xpkmaster.library: $(XPK)/xpkmaster.library
+	@mkdir -p $(@D)
+	cp $< $@
+
 # RUN_CPU tests the build on a later CPU than the one it is for.
 RUN_CPU ?= $(CPU)
 # A 4 KB caller stack, memory checking, and files exchanged with the host build.
 RUN = cd $(B) && $(VOLAMOS) --cpu $(RUN_CPU) --stack 4096 --libs-dir . --sanitize --sanitize-lowmem --sanitize-wild --dirty-heap -V WORK:. --cwd WORK:
 HOST = build/host-$(shell uname -s)
-test: test-library
+test: test-library test-xpk
 test-library: all $(HOST)/host_client
 	tests/check_vectors.py $(SFD) tests/test_library.c
 	$(RUN) test_library
@@ -87,7 +106,14 @@ test-library: all $(HOST)/host_client
 	$(RUN) test_library write amiga.xz
 	$(HOST)/host_client read $(B)/amiga.xz
 	cmp $(B)/host.xz $(B)/amiga.xz
-# The 68020 build on a 68000: the library does not open, and nothing crashes.
+# Through the real xpkmaster.library, then with lzma.library missing.
+test-xpk: all $(B)/xpkmaster.library
+	$(RUN) test_xpk sanitized
+	cd $(B) && $(VOLAMOS) --cpu $(RUN_CPU) --stack 4096 --libs-dir . -V WORK:. --cwd WORK: test_xpk
+	rm -rf $(B)/nolzma && mkdir -p $(B)/nolzma/compressors
+	cp $(B)/xpkmaster.library $(B)/test_xpk $(B)/nolzma/ && cp $(B)/compressors/xpkL2XZ.library $(B)/nolzma/compressors/
+	cd $(B)/nolzma && $(VOLAMOS) --cpu $(RUN_CPU) --libs-dir . -V WORK:. --cwd WORK: test_xpk missing
+# The 68020 build on a 68000: neither library opens, and nothing crashes.
 ifneq ($(CPU),68000)
 	cd $(B) && $(VOLAMOS) --cpu 68000 --libs-dir . -V WORK:. --cwd WORK: test_oldcpu
 endif

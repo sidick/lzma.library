@@ -1,11 +1,15 @@
-/* Run on a 68000 next to the 68020 build: the library may not open. */
+/* Run on a 68000 next to the 68020 build: neither library may open. */
 #include <stdio.h>
 #include <proto/exec.h>
 
 int main(void)
 {
-    struct Library *lib = OpenLibrary((CONST_STRPTR)"lzma.library", 0);
-    printf("wrong CPU: %s\n", lib ? "FAIL: lzma.library opened" : "ok");
-    if (lib) CloseLibrary(lib);
-    return lib ? 10 : 0;
+    static const char *const names[] = { "lzma.library", "compressors/xpkL2XZ.library" };
+    int i, opened = 0;
+    for (i = 0; i < 2; i++) {
+        struct Library *lib = OpenLibrary((CONST_STRPTR)names[i], 0);
+        if (lib) { printf("FAIL: %s opened\n", names[i]); CloseLibrary(lib); opened++; }
+    }
+    printf("wrong CPU: %d of 2 libraries opened\n", opened);
+    return opened ? 10 : 0;
 }
