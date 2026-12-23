@@ -15,7 +15,7 @@ of its own, `lzma_freeA()`. It reads and writes `.xz` and `.lzma` files, and rea
 `.lz` files. Of the three libraries it makes the smallest files and is the slowest
 to unpack. It leaves out multithreading and the two questions about the hardware.
 The library's version number is its own, starting at 1.0; the liblzma version is in
-the ID string. The build makes an autodoc, `build/gen/lzma.doc`, from
+the ID string. The build makes an autodoc, `build/amiga/gen/lzma.doc`, from
 `library/sfd/lzma_lib.sfd` and `autodocs/lzma.txt`.
 
 Packed data is the same, byte for byte, on every CPU, including a modern host.
@@ -48,17 +48,43 @@ by other means. If you can try it, confirmation would be very welcome, as an
 
 ## Building
 
-    tools/fetch-xpk.sh                 # once: the XPK headers and master library
-    make test                          # the portable core, on the host
-    make asan                          # the same with memory checking
-    tools/amiga-make test              # the Amiga build and its tests, in a container
+The build uses CMake 3.21 or later and Ninja. On the host it builds and tests the portable
+core:
 
-The Amiga build needs Docker, and `fetch-xpk.sh` needs `lha`. The libraries end
-up in `build/amiga-68020`. They run on a 68020, 68030, 68040 and 68060, and do not
-open on anything older. The source also builds and passes its tests for a 68000,
-with `CPU=68000`, but there is no release for it.
+    cmake --preset host
+    cmake --build --preset host
+    ctest --preset host
 
-    tools/amiga-make test-dist         # build/dist/lzma_library.lha, tested
+The preset `asan` does the same with memory checking.
+
+The Amiga libraries need a cross compiler, GCC 16.2. `tools/crosstools` runs a command in
+AmigaPorts' `amigadev/crosstools` container, which has it, and needs Docker. The container
+is fixed to one build of the compiler. The XPK headers and master library are needed once,
+and getting them needs `lha`:
+
+    tools/fetch-xpk.sh
+    tools/crosstools cmake --preset amiga
+    tools/crosstools cmake --build --preset amiga
+    ctest --preset amiga -j 8
+
+The second command fetches
+[AmigaPorts' common CMake functions](https://github.com/AmigaPorts/cmake-amiga-common-library)
+into `external`. The tests run outside the container. They need the host build above and
+[volamos](https://github.com/sidick/volamos) 0.28 or later. With a toolchain of your own,
+leave out `tools/crosstools`, put its `bin` in `PATH`, and give the second command
+`--toolchain`, with a file from
+[AmigaCMakeCrossToolchains](https://github.com/AmigaPorts/AmigaCMakeCrossToolchains).
+
+The libraries end up in `build/amiga/68020`. They run on a 68020, 68030, 68040 and 68060,
+and do not open on anything older. The build also makes one for the 68000, in
+`build/amiga/68000`, which passes its tests, but there is no release of it.
+
+This makes the release archive, `build/amiga/dist/lzma_library.lha`, and tests it:
+
+    tools/crosstools cmake --build --preset dist
+    tools/crosstools cmake -G Ninja -S tests/dist -B build/dist-test
+    tools/crosstools cmake --build build/dist-test
+    ctest --test-dir build/dist-test -j 8
 
 The tests include the fixed files in `tests/corpus`: good and damaged files, some
 from the `xz` command, and what packing must give.

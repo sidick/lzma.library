@@ -8,10 +8,9 @@ usage: tools/make_corpus.py [--packed]
 bytes. The other files stay: they check that it still reads the old data.
 
 Needs the xz command (5.8.5 was used), volamos, and the 68000 build with its
-tests (tools/amiga-make CPU=68000 all; third_party/xpk)."""
+tests (see "Building" in README.md)."""
 import lzma
 import os
-import shutil
 import struct
 import subprocess
 import sys
@@ -19,7 +18,7 @@ import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TESTS = f'{ROOT}/tests'
-AMIGA = f'{ROOT}/build/amiga-68000'
+AMIGA = f'{ROOT}/build/amiga/68000'
 WORDS = ('amiga copper blitter exec library chip ram guru workbench intuition the a of and to is '
          'screen window gadget signal task message port device interrupt disk sector track boot '
          'kickstart paula denise agnus sprite bitplane palette audio sample').split()
@@ -92,8 +91,8 @@ def amiga(*args):
 
 def packed():
     # A library left from before the update would give the old results.
-    subprocess.run([f'{ROOT}/tools/amiga-make', 'CPU=68000', 'all'], check=True)
-    shutil.copy(f'{ROOT}/third_party/xpk/xpkmaster.library', AMIGA)
+    for args in ['--preset', 'amiga'], ['--build', '--preset', 'amiga']:
+        subprocess.run([f'{ROOT}/tools/crosstools', 'cmake', *args], check=True)
     put('corpus/packed.txt', b'# What the 68000 build packs: file, setting, size, CRC-32.\n' + amiga('golden'))
 
 
@@ -248,7 +247,6 @@ def xpk():
 
 
 def main():
-    shutil.copy(f'{ROOT}/third_party/xpk/xpkmaster.library', AMIGA)
     for name in os.listdir(f'{TESTS}/corpus'):
         if name.endswith(('.bin', '.xz', '.lzma', '.lz', '.xpk', '.tmp')):
             os.remove(f'{TESTS}/corpus/{name}')

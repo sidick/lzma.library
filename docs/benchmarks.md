@@ -67,5 +67,6 @@ The CPU's caches are on in every run, as they are after `SetPatch`.
 
 ## Running them in the emulators
 
-    tools/amiga-make all
+    tools/crosstools cmake --preset amiga
+    tools/crosstools cmake --build --preset amiga
     tools/bench.py
